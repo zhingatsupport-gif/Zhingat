@@ -66,6 +66,237 @@ function getBannerBgClass(hex?: string): string {
   return BANNER_BG_CLASSES[hex.toUpperCase()] || BANNER_BG_CLASSES[hex] || 'bg-[#141210]';
 }
 
+interface CardSlide {
+  id: string;
+  imageUrl: string;
+  label?: string;
+  price?: number;
+  isVeg?: boolean;
+  isDish: boolean;
+}
+
+interface RestaurantCardMediaProps {
+  restaurant: Restaurant;
+  dishes: MenuItem[];
+  isFav: boolean;
+  cardIndex: number;
+  onOpen: () => void;
+  onToggleFav: () => void;
+}
+
+function RestaurantCardMedia({
+  restaurant,
+  dishes,
+  isFav,
+  cardIndex,
+  onOpen,
+  onToggleFav,
+}: RestaurantCardMediaProps) {
+  const slides: CardSlide[] = useMemo(() => {
+    const dishSlides: CardSlide[] = dishes
+      .filter((m) => m.isAvailable && m.imageUrl)
+      .map((m) => ({
+        id: m.id,
+        imageUrl: m.imageUrl,
+        label: m.name,
+        price: m.price,
+        isVeg: m.isVeg,
+        isDish: true,
+      }));
+    if (dishSlides.length > 0) return dishSlides;
+    return [
+      {
+        id: `${restaurant.id}-cover`,
+        imageUrl: restaurant.coverImage,
+        isDish: false,
+      },
+    ];
+  }, [dishes, restaurant.coverImage, restaurant.id]);
+
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const touchStartXRef = useRef<number | null>(null);
+  const swipedRef = useRef(false);
+
+  useEffect(() => {
+    if (activeIdx >= slides.length) setActiveIdx(0);
+  }, [activeIdx, slides.length]);
+
+  useEffect(() => {
+    if (slides.length <= 1 || paused) return;
+    let intervalId: number | null = null;
+    const startDelay = window.setTimeout(() => {
+      intervalId = window.setInterval(() => {
+        setActiveIdx((prev) => (prev + 1) % slides.length);
+      }, 3200);
+    }, (cardIndex % 4) * 650);
+    return () => {
+      window.clearTimeout(startDelay);
+      if (intervalId !== null) window.clearInterval(intervalId);
+    };
+  }, [cardIndex, paused, slides.length]);
+
+  const goPrev = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setPaused(true);
+    setActiveIdx((prev) => (prev - 1 + slides.length) % slides.length);
+  };
+
+  const goNext = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setPaused(true);
+    setActiveIdx((prev) => (prev + 1) % slides.length);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0].clientX;
+    swipedRef.current = false;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null || slides.length <= 1) return;
+    const dx = e.changedTouches[0].clientX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (Math.abs(dx) > 36) {
+      swipedRef.current = true;
+      setPaused(true);
+      if (dx < 0) setActiveIdx((prev) => (prev + 1) % slides.length);
+      else setActiveIdx((prev) => (prev - 1 + slides.length) % slides.length);
+    }
+  };
+
+  const activeSlide = slides[activeIdx] || slides[0];
+
+  // Show up to 7 dots using a sliding window so even 50+ products stay clean
+  const maxDots = 7;
+  const total = slides.length;
+  const windowStart =
+    total <= maxDots
+      ? 0
+      : Math.max(0, Math.min(activeIdx - Math.floor(maxDots / 2), total - maxDots));
+  const visibleDotIndices = Array.from(
+    { length: Math.min(total, maxDots) },
+    (_, i) => windowStart + i
+  );
+
+  return (
+    <div
+      className="relative aspect-[4/3] overflow-hidden bg-[#EDE9E2] select-none"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          if (swipedRef.current) {
+            swipedRef.current = false;
+            return;
+          }
+          onOpen();
+        }}
+        className="relative block h-full w-full cursor-pointer"
+        aria-label={`Open ${restaurant.name} menu`}
+      >
+        <FoodImage
+          key={activeSlide.id}
+          src={activeSlide.imageUrl}
+          alt={activeSlide.label || restaurant.name}
+          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+        />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/45 to-transparent" />
+      </button>
+
+      {/* Top-left Zomato-style Dish Name + Price pill */}
+      {activeSlide.isDish && activeSlide.label && (
+        <div className="pointer-events-none absolute left-3 top-3 flex max-w-[74%] items-center gap-1.5 rounded-lg bg-[#141210]/80 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
+          <VegMark isVeg={Boolean(activeSlide.isVeg)} />
+          <span className="truncate">{activeSlide.label}</span>
+          {typeof activeSlide.price === 'number' && (
+            <span className="shrink-0 tabular-nums text-white/95">· ₹{activeSlide.price}</span>
+          )}
+        </div>
+      )}
+
+      {/* Top-right Favorite button */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleFav();
+        }}
+        aria-label={isFav ? 'Remove from favorites' : 'Save to favorites'}
+        className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-[#141210] shadow-sm cursor-pointer"
+      >
+        <Heart className={`h-4 w-4 ${isFav ? 'fill-[#D92B3A] text-[#D92B3A]' : ''}`} />
+      </button>
+
+      {/* Prev / Next arrows to flip through ALL products from outside */}
+      {slides.length > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={goPrev}
+            aria-label="Previous dish photo"
+            className="absolute left-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/65 cursor-pointer"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={goNext}
+            aria-label="Next dish photo"
+            className="absolute right-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/65 cursor-pointer"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </>
+      )}
+
+      {/* Bottom-right Carousel Dots (Zomato / Al Baik style) */}
+      {slides.length > 1 && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-2.5 right-2.5 z-10 flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 backdrop-blur-sm"
+        >
+          {visibleDotIndices.map((dotIdx) => {
+            const isCurrent = dotIdx === activeIdx;
+            return (
+              <button
+                key={slides[dotIdx].id}
+                type="button"
+                aria-label={`View ${slides[dotIdx].label || `photo ${dotIdx + 1}`}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPaused(true);
+                  setActiveIdx(dotIdx);
+                }}
+                className={`rounded-full transition-all cursor-pointer ${
+                  isCurrent ? 'h-1.5 w-3.5 bg-white' : 'h-1.5 w-1.5 bg-white/55 hover:bg-white/85'
+                }`}
+              />
+            );
+          })}
+          {total > maxDots && (
+            <span className="ml-1 text-[9px] font-bold tabular-nums text-white/90">
+              {activeIdx + 1}/{total}
+            </span>
+          )}
+        </div>
+      )}
+
+      {!restaurant.isOpen && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/55">
+          <span className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold">
+            Currently closed
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface CustomerAppProps {
   onNavigatePartner: () => void;
   onOpenSecretAdmin?: () => void;
@@ -193,19 +424,62 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPhone, setLoginPhone] = useState('');
 
-  const topRatedBanners = useMemo(
-    () =>
-      [...approvedRestaurants]
-        .sort((a, b) => b.rating - a.rating || b.reviewCount - a.reviewCount)
-        .slice(0, 5),
-    [approvedRestaurants]
-  );
+  const topRatedBanners = useMemo(() => {
+    const fourPlus = [...approvedRestaurants]
+      .filter((r) => r.rating >= 4.0)
+      .sort((a, b) => b.rating - a.rating || b.reviewCount - a.reviewCount);
+
+    if (fourPlus.length === 0) return [];
+
+    // Round-robin dish images across all 4.0★+ restaurants so every top shop shines
+    const queues = fourPlus.map((rest, rankIdx) => {
+      const restDishes = menuItems
+        .filter((m) => m.restaurantId === rest.id && m.isAvailable && m.imageUrl)
+        .slice(0, 4);
+      return { rest, rank: rankIdx + 1, restDishes };
+    });
+
+    const slides: {
+      id: string;
+      restaurant: Restaurant;
+      rank: number;
+      dish?: MenuItem;
+      imageUrl: string;
+    }[] = [];
+
+    const maxRounds = Math.max(1, ...queues.map((q) => q.restDishes.length));
+    for (let round = 0; round < maxRounds && slides.length < 12; round += 1) {
+      for (const q of queues) {
+        if (slides.length >= 12) break;
+        if (q.restDishes.length === 0) {
+          if (round === 0) {
+            slides.push({
+              id: `${q.rest.id}-cover`,
+              restaurant: q.rest,
+              rank: q.rank,
+              imageUrl: q.rest.coverImage,
+            });
+          }
+        } else if (q.restDishes[round]) {
+          const dish = q.restDishes[round];
+          slides.push({
+            id: `${q.rest.id}-${dish.id}`,
+            restaurant: q.rest,
+            rank: q.rank,
+            dish,
+            imageUrl: dish.imageUrl,
+          });
+        }
+      }
+    }
+    return slides;
+  }, [approvedRestaurants, menuItems]);
 
   useEffect(() => {
     if (topRatedBanners.length <= 1 || bannerPaused || view !== 'explore') return;
     const id = window.setInterval(() => {
       setBannerIndex((prev) => (prev + 1) % topRatedBanners.length);
-    }, 4500);
+    }, 3500);
     return () => window.clearInterval(id);
   }, [bannerPaused, topRatedBanners.length, view]);
 
@@ -753,24 +1027,32 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
                   />
                 ) : (
                   <div className="relative">
-                    {topRatedBanners.map((rest, idx) => {
+                    {topRatedBanners.map((slide, idx) => {
+                      const { restaurant: rest, dish, imageUrl, rank } = slide;
                       const active = idx === bannerIndex;
                       return (
                         <div
-                          key={rest.id}
+                          key={slide.id}
                           className={`grid items-stretch transition-opacity duration-500 md:grid-cols-12 ${
                             active
                               ? 'relative z-10 opacity-100'
                               : 'pointer-events-none absolute inset-0 z-0 opacity-0'
                           }`}
                         >
-                          {/* Full Food Photo — Proper Aspect Ratio, Never Chopped */}
+                          {/* Full Food Product Photo — Proper Aspect Ratio */}
                           <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#1D1A17] md:order-2 md:col-span-7 md:aspect-[16/9] md:max-h-[340px]">
                             <FoodImage
-                              src={rest.coverImage}
-                              alt={rest.name}
+                              src={imageUrl}
+                              alt={dish ? `${dish.name} — ${rest.name}` : rest.name}
                               className="h-full w-full object-cover object-center"
                             />
+                            {dish && (
+                              <div className="absolute left-3 top-3 flex max-w-[85%] items-center gap-1.5 rounded-lg bg-[#141210]/80 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm">
+                                <VegMark isVeg={dish.isVeg} />
+                                <span className="truncate">{dish.name}</span>
+                                <span className="shrink-0 tabular-nums text-[#FBBF24]">· ₹{dish.price}</span>
+                              </div>
+                            )}
                           </div>
 
                           {/* Clean Dark Editorial Info Panel */}
@@ -779,7 +1061,7 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
                               <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
                                 <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1 text-[#FBBF24]">
                                   <Star className="h-3.5 w-3.5 fill-[#FBBF24] text-[#FBBF24]" />
-                                  Top Rated #{idx + 1} · {rest.rating.toFixed(1)}
+                                  Top #{rank} · {rest.rating.toFixed(1)}★
                                 </span>
                                 <span className="rounded-md bg-white/10 px-2.5 py-1 text-white/90">
                                   {rest.isPureVeg ? 'Pure Veg' : 'Veg & Non-Veg'}
@@ -787,11 +1069,16 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
                               </div>
                               <div>
                                 <p className="text-xs text-white/70">
-                                  {rest.cuisine.slice(0, 3).join(' · ')}
+                                  {dish ? `${dish.category} · ${rest.cuisine.slice(0, 2).join(', ')}` : rest.cuisine.slice(0, 3).join(' · ')}
                                 </p>
                                 <h2 className="mt-1 font-display text-2xl font-bold leading-tight text-white md:text-3xl">
                                   {rest.name}
                                 </h2>
+                                {dish && (
+                                  <p className="mt-1 text-sm font-semibold text-[#FBBF24]">
+                                    {dish.name} — ₹{dish.price}
+                                  </p>
+                                )}
                                 <p className="mt-1.5 text-xs text-white/75 tabular-nums">
                                   {rest.deliveryTimeMins} min delivery · ₹{rest.costForTwo} for two
                                 </p>
@@ -803,7 +1090,7 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
                                 onClick={() => openRestaurant(rest.id)}
                                 className="rounded-lg bg-[#D92B3A] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#B91E2C] whitespace-nowrap shrink-0 cursor-pointer"
                               >
-                                View menu
+                                {dish ? 'Order from menu' : 'View menu'}
                               </button>
                               {topRatedBanners.length > 1 && (
                                 <div className="flex items-center gap-2">
@@ -814,7 +1101,7 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
                                         (prev) => (prev - 1 + topRatedBanners.length) % topRatedBanners.length
                                       )
                                     }
-                                    aria-label="Previous top-rated restaurant"
+                                    aria-label="Previous top-rated dish"
                                     className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 text-white transition-colors hover:bg-white/15 cursor-pointer"
                                   >
                                     <ChevronLeft className="h-4 w-4" />
@@ -824,7 +1111,7 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
                                     onClick={() =>
                                       setBannerIndex((prev) => (prev + 1) % topRatedBanners.length)
                                     }
-                                    aria-label="Next top-rated restaurant"
+                                    aria-label="Next top-rated dish"
                                     className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 text-white transition-colors hover:bg-white/15 cursor-pointer"
                                   >
                                     <ChevronRight className="h-4 w-4" />
@@ -840,11 +1127,11 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
                     {/* Progress Dots */}
                     {topRatedBanners.length > 1 && (
                       <div className="absolute bottom-3 right-4 z-20 flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1 backdrop-blur-sm">
-                        {topRatedBanners.map((r, idx) => (
+                        {topRatedBanners.map((slide, idx) => (
                           <button
-                            key={r.id}
+                            key={slide.id}
                             type="button"
-                            aria-label={`Show ${r.name}`}
+                            aria-label={`Show ${slide.dish ? `${slide.dish.name} from ` : ''}${slide.restaurant.name}`}
                             onClick={() => setBannerIndex(idx)}
                             className={`h-1.5 rounded-full transition-all cursor-pointer ${
                               idx === bannerIndex ? 'w-5 bg-white' : 'w-1.5 bg-white/50 hover:bg-white/80'
@@ -1191,44 +1478,23 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
                 </div>
               ) : (
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  {filteredRestaurants.map((rest) => {
+                  {filteredRestaurants.map((rest, cardIdx) => {
                     const isFav = favorites.includes(rest.id);
-                    const restDishCount = menuItems.filter((m) => m.restaurantId === rest.id && m.isAvailable).length;
+                    const restDishes = menuItems.filter((m) => m.restaurantId === rest.id && m.isAvailable);
+                    const restDishCount = restDishes.length;
                     return (
                       <article
                         key={rest.id}
                         className="group overflow-hidden rounded-2xl border border-[#E6E2DC] bg-white transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md"
                       >
-                        <div className="relative aspect-[4/3] overflow-hidden bg-[#EDE9E2]">
-                          <button
-                            onClick={() => openRestaurant(rest.id)}
-                            className="block h-full w-full cursor-pointer"
-                            aria-label={`Open ${rest.name} menu`}
-                          >
-                            <FoodImage
-                              src={rest.coverImage}
-                              alt={rest.name}
-                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                            />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleFavorite(rest.id);
-                            }}
-                            aria-label={isFav ? 'Remove from favorites' : 'Save to favorites'}
-                            className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-[#141210] shadow-sm cursor-pointer"
-                          >
-                            <Heart className={`h-4 w-4 ${isFav ? 'fill-[#D92B3A] text-[#D92B3A]' : ''}`} />
-                          </button>
-                          {!rest.isOpen && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-black/55">
-                              <span className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold">
-                                Currently closed
-                              </span>
-                            </div>
-                          )}
-                        </div>
+                        <RestaurantCardMedia
+                          restaurant={rest}
+                          dishes={restDishes}
+                          isFav={isFav}
+                          cardIndex={cardIdx}
+                          onOpen={() => openRestaurant(rest.id)}
+                          onToggleFav={() => toggleFavorite(rest.id)}
+                        />
 
                         <div onClick={() => openRestaurant(rest.id)} className="flex cursor-pointer flex-col gap-1.5 p-5">
                           <div className="flex items-start justify-between gap-2">
