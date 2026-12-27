@@ -664,9 +664,9 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                 PAN Doc ✓
               </a>
             )}
-            {rest?.aadhaarDocUrl && (
-              <a href={rest.aadhaarDocUrl} download={rest.aadhaarDocName || 'aadhaar-doc'} className="font-semibold text-[#15803D] underline">
-                Aadhaar Doc ✓
+            {rest?.menuDocUrl && (
+              <a href={rest.menuDocUrl} download={rest.menuDocName || 'menu-card'} className="font-semibold text-[#1D4ED8] underline">
+                Menu Card ✓
               </a>
             )}
             {q.proofDocUrl && (
@@ -1714,7 +1714,6 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                       { label: 'FSSAI License', val: inspectedRestaurant.fssaiLicense, mono: true },
                       { label: 'GSTIN', val: inspectedRestaurant.gstNumber || 'Not provided', mono: true },
                       { label: 'PAN Number', val: inspectedRestaurant.panNumber || 'Not provided', mono: true },
-                      { label: 'Aadhaar Number', val: inspectedRestaurant.aadhaarNumber || 'Not provided', mono: true },
                     ].map((row) => (
                       <div key={row.label} className="flex items-center justify-between gap-3 py-2.5">
                         <span className="text-[#6B655E] shrink-0">{row.label}</span>
@@ -1730,14 +1729,14 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                       </div>
                     ))}
                   </div>
-                  {(inspectedRestaurant.fssaiDocUrl || inspectedRestaurant.panDocUrl || inspectedRestaurant.aadhaarDocUrl) && (
+                  {(inspectedRestaurant.fssaiDocUrl || inspectedRestaurant.panDocUrl || inspectedRestaurant.menuDocUrl) && (
                     <div className="space-y-2 border-t border-[#F0ECE6] pt-3">
-                      <p className="text-xs font-bold text-[#141210]">Uploaded KYC Documents</p>
+                      <p className="text-xs font-bold text-[#141210]">Uploaded Documents &amp; Menu Card</p>
                       <div className="grid gap-3 sm:grid-cols-3">
                         {[
                           { label: 'FSSAI Certificate', url: inspectedRestaurant.fssaiDocUrl, name: inspectedRestaurant.fssaiDocName },
                           { label: 'PAN Card', url: inspectedRestaurant.panDocUrl, name: inspectedRestaurant.panDocName },
-                          { label: 'Aadhaar Card', url: inspectedRestaurant.aadhaarDocUrl, name: inspectedRestaurant.aadhaarDocName },
+                          { label: 'Menu Card', url: inspectedRestaurant.menuDocUrl, name: inspectedRestaurant.menuDocName },
                         ].map((doc) =>
                           doc.url ? (
                             <div key={doc.label} className="rounded-xl border border-[#E6E2DC] bg-[#FAF9F7] p-2.5 space-y-2">
@@ -2366,8 +2365,8 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                             {r.panDocUrl && (
                               <span className="rounded bg-[#15803D]/10 px-1.5 py-0.5 text-[#15803D]">PAN Doc ✓</span>
                             )}
-                            {r.aadhaarDocUrl && (
-                              <span className="rounded bg-[#15803D]/10 px-1.5 py-0.5 text-[#15803D]">Aadhaar Doc ✓</span>
+                            {r.menuDocUrl && (
+                              <span className="rounded bg-[#1D4ED8]/10 px-1.5 py-0.5 text-[#1D4ED8]">Menu Card ✓</span>
                             )}
                             {r.bankNameVerified && (
                               <span className="rounded bg-[#15803D]/10 px-1.5 py-0.5 text-[#15803D]">PAN–Bank Matched ✓</span>
@@ -2420,10 +2419,10 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                       onClick={() =>
                         downloadCsv(
                           `zhingat-restaurants-${formatDateKey(0)}`,
-                          ['Name', 'Status', 'Owner', 'Email', 'Phone', 'City', 'Address', 'FSSAI', 'PAN', 'GSTIN', 'Aadhaar', 'Bank Holder', 'Bank Name', 'Account No', 'IFSC', 'UPI', 'Commission %', 'Rating', 'Dishes', 'Suspension Reason'],
+                          ['Name', 'Status', 'Owner', 'Email', 'Phone', 'City', 'Address', 'FSSAI', 'PAN', 'GSTIN', 'Menu Card', 'Bank Holder', 'Bank Name', 'Account No', 'IFSC', 'UPI', 'Commission %', 'Rating', 'Dishes', 'Suspension Reason'],
                           restaurants.map((r) => [
                             r.name, r.status, r.ownerName, r.ownerEmail, r.ownerPhone, r.city, r.address,
-                            r.fssaiLicense, r.panNumber || '', r.gstNumber || '', r.aadhaarNumber || '',
+                            r.fssaiLicense, r.panNumber || '', r.gstNumber || '', r.menuDocUrl ? (r.menuDocName || 'Uploaded') : '',
                             r.bankAccountHolder || '', r.bankName || '', r.bankAccountNumber || '', r.bankIfsc || '',
                             r.upiId || '', r.commissionRate, r.rating,
                             menuItems.filter((m) => m.restaurantId === r.id).length,

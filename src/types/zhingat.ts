@@ -65,6 +65,8 @@ export interface Restaurant {
   upiId?: string;
   menuCategories?: string[];
   coverImage: string;
+  menuDocUrl?: string;
+  menuDocName?: string;
   rating: number;
   reviewCount: number;
   deliveryTimeMins: number;

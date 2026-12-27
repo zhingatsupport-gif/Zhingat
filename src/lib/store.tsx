@@ -160,6 +160,8 @@ interface RegisterRestaurantInput {
   deliveryTimeMins: number;
   isPureVeg: boolean;
   coverImage: string;
+  menuDocUrl?: string;
+  menuDocName?: string;
 }
 
 interface AddComplaintInput {
@@ -233,7 +235,13 @@ interface ZhingatContextValue {
   registerRestaurant: (input: RegisterRestaurantInput) => Restaurant;
   toggleRestaurantOpen: (restaurantId: string) => void;
   updateRestaurantProfile: (restaurantId: string, patch: Partial<Restaurant>) => void;
+  resubmitRestaurantForApproval: (
+    restaurantId: string,
+    patch: Partial<Restaurant>,
+    resubmissionNote?: string
+  ) => void;
   addMenuItem: (item: Omit<MenuItem, 'id'>) => MenuItem;
+  bulkAddMenuItems: (restaurantId: string, items: Omit<MenuItem, 'id' | 'restaurantId'>[]) => number;
   updateMenuItem: (id: string, patch: Partial<MenuItem>) => void;
   deleteMenuItem: (id: string) => void;
   toggleMenuItemAvailability: (id: string) => void;
@@ -1658,6 +1666,8 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
         upiId: input.upiId?.trim() || undefined,
         menuCategories: ['Main Course', 'Starters', 'Drinks'],
         coverImage: input.coverImage,
+        menuDocUrl: input.menuDocUrl || undefined,
+        menuDocName: input.menuDocName || undefined,
         rating: 4.5,
         reviewCount: 0,
         deliveryTimeMins: input.deliveryTimeMins || 30,
@@ -1726,6 +1736,55 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
     [mutateData, pushToast]
   );
 
+  const resubmitRestaurantForApproval = useCallback(
+    (restaurantId: string, patch: Partial<Restaurant>, resubmissionNote?: string) => {
+      const rest = data.restaurants.find((r) => r.id === restaurantId);
+      if (!rest) return;
+      const nowIso = new Date().toISOString();
+      const cleanNote = (resubmissionNote || '').trim();
+      mutateData((prev) => ({
+        ...prev,
+        restaurants: prev.restaurants.map((r) =>
+          r.id === restaurantId
+            ? {
+                ...r,
+                ...patch,
+                status: 'pending',
+                rejectionReason: undefined,
+                isOpen: false,
+              }
+            : r
+        ),
+        notifications: [
+          {
+            id: `notif-${Date.now()}-resub`,
+            recipientRole: 'admin',
+            title: 'Application Re-submitted for Approval',
+            message: `${patch.name || rest.name} updated details/documents and re-submitted for verification.${cleanNote ? ` Note: ${cleanNote}` : ''}`,
+            isRead: false,
+            createdAt: nowIso,
+          },
+          {
+            id: `notif-${Date.now()}-resub-p`,
+            recipientRole: 'restaurant',
+            restaurantId,
+            title: 'Re-submitted — Waiting for Approval',
+            message: 'Your updated documents and details have been submitted for verification.',
+            isRead: false,
+            createdAt: nowIso,
+          },
+          ...prev.notifications,
+        ],
+      }));
+      pushToast(
+        'Re-submitted! Waiting for Approval',
+        'Your updated documents are now back under review.',
+        'success'
+      );
+    },
+    [data.restaurants, mutateData, pushToast]
+  );
+
   // Menu CRUD
   const addMenuItem = useCallback(
     (item: Omit<MenuItem, 'id'>): MenuItem => {
@@ -1742,6 +1801,47 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
       }));
       pushToast('Dish added', `${created.name} is now live on the menu.`, 'success');
       return created;
+    },
+    [mutateData, pushToast]
+  );
+
+  const bulkAddMenuItems = useCallback(
+    (restaurantId: string, items: Omit<MenuItem, 'id' | 'restaurantId'>[]): number => {
+      const validItems = items.filter((it) => it.name.trim().length > 0 && Number(it.price) > 0);
+      if (validItems.length === 0) return 0;
+
+      const stamp = Date.now();
+      const createdList: MenuItem[] = validItems.map((item, idx) => ({
+        ...item,
+        id: `dish-${stamp}-${idx}`,
+        restaurantId,
+        name: item.name.trim(),
+        category: item.category.trim() || 'Main Course',
+        price: Math.max(1, Math.round(Number(item.price))),
+        prepTimeMins: Math.max(5, Number(item.prepTimeMins) || 20),
+      }));
+
+      mutateData((prev) => ({
+        ...prev,
+        menuItems: [...createdList, ...prev.menuItems],
+        restaurants: prev.restaurants.map((r) => {
+          if (r.id !== restaurantId) return r;
+          const existing = [...(r.menuCategories || [])];
+          for (const item of createdList) {
+            if (!existing.some((c) => c.toLowerCase() === item.category.toLowerCase())) {
+              existing.push(item.category);
+            }
+          }
+          return { ...r, menuCategories: existing };
+        }),
+      }));
+
+      pushToast(
+        `${createdList.length} dishes imported`,
+        'All products and matching categories have been added to your menu.',
+        'success'
+      );
+      return createdList.length;
     },
     [mutateData, pushToast]
   );
@@ -3036,7 +3136,9 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
     registerRestaurant,
     toggleRestaurantOpen,
     updateRestaurantProfile,
+    resubmitRestaurantForApproval,
     addMenuItem,
+    bulkAddMenuItems,
     updateMenuItem,
     deleteMenuItem,
     toggleMenuItemAvailability,

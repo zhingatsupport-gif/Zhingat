@@ -13,11 +13,13 @@ import {
   ClipboardList,
   Clock,
   Download,
+  FileSpreadsheet,
   FileText,
   FolderPlus,
   HelpCircle,
   ImagePlus,
   LifeBuoy,
+  Loader2,
   Lock,
   LogOut,
   Mail,
@@ -56,6 +58,15 @@ import {
 } from 'recharts';
 import partnerHeroTable from '../assets/images/partner_hero_table_1798124562851.jpg';
 import partnerOnboardingThumb from '../assets/images/partner_onboarding_thumb_1798124563522.jpg';
+import {
+  buildSampleMenuCsv,
+  createDraftId,
+  extractTextLinesFromPdf,
+  parseAddonsText,
+  parseCsvMenuText,
+  parseMenuLines,
+  type ParsedMenuDraft,
+} from '../lib/pdfMenuParser';
 import { compressImageFile, getImageStorageLabel } from '../lib/media';
 import { formatDateKey, IMAGES } from '../lib/seed';
 import { playOrderChime, unlockAudio } from '../lib/sound';
@@ -129,7 +140,9 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
     registerRestaurant,
     toggleRestaurantOpen,
     updateRestaurantProfile,
+    resubmitRestaurantForApproval,
     addMenuItem,
+    bulkAddMenuItems,
     updateMenuItem,
     deleteMenuItem,
     toggleMenuItemAvailability,
@@ -165,6 +178,52 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
   const [changeProofUrl, setChangeProofUrl] = useState('');
   const [changeProofName, setChangeProofName] = useState('');
   const [changeError, setChangeError] = useState('');
+  const [resubmitModalOpen, setResubmitModalOpen] = useState(false);
+  const [resubmitNote, setResubmitNote] = useState('');
+  const [resubmitError, setResubmitError] = useState('');
+  const [resubmitForm, setResubmitForm] = useState<{
+    name: string;
+    ownerName: string;
+    ownerPhone: string;
+    address: string;
+    city: string;
+    fssaiLicense: string;
+    fssaiDocUrl: string;
+    fssaiDocName: string;
+    gstNumber: string;
+    panNumber: string;
+    panDocUrl: string;
+    panDocName: string;
+    menuDocUrl: string;
+    menuDocName: string;
+    bankAccountHolder: string;
+    bankName: string;
+    bankAccountNumber: string;
+    bankIfsc: string;
+    bankBranch: string;
+    upiId: string;
+  }>({
+    name: '',
+    ownerName: '',
+    ownerPhone: '',
+    address: '',
+    city: '',
+    fssaiLicense: '',
+    fssaiDocUrl: '',
+    fssaiDocName: '',
+    gstNumber: '',
+    panNumber: '',
+    panDocUrl: '',
+    panDocName: '',
+    menuDocUrl: '',
+    menuDocName: '',
+    bankAccountHolder: '',
+    bankName: '',
+    bankAccountNumber: '',
+    bankIfsc: '',
+    bankBranch: '',
+    upiId: '',
+  });
   const authPanelRef = useRef<HTMLDivElement>(null);
 
   const openAuthPanel = (mode: 'login' | 'register' | 'applications') => {
@@ -189,9 +248,8 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
   const [regPan, setRegPan] = useState('');
   const [regPanDoc, setRegPanDoc] = useState('');
   const [regPanDocName, setRegPanDocName] = useState('');
-  const [regAadhaar, setRegAadhaar] = useState('');
-  const [regAadhaarDoc, setRegAadhaarDoc] = useState('');
-  const [regAadhaarDocName, setRegAadhaarDocName] = useState('');
+  const [regMenuDoc, setRegMenuDoc] = useState('');
+  const [regMenuDocName, setRegMenuDocName] = useState('');
   const [regBankHolder, setRegBankHolder] = useState('');
   const [regBankName, setRegBankName] = useState('');
   const [regBankAcc, setRegBankAcc] = useState('');
@@ -263,6 +321,16 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
   const [renameCatDraft, setRenameCatDraft] = useState('');
   const [confirmDeleteCat, setConfirmDeleteCat] = useState<string | null>(null);
 
+  // Bulk Menu Importer (PDF / CSV / Text Paste)
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [bulkDrafts, setBulkDrafts] = useState<ParsedMenuDraft[]>([]);
+  const [bulkDefaultCat, setBulkDefaultCat] = useState('Main Course');
+  const [bulkDefaultImg, setBulkDefaultImg] = useState(IMAGES.biryani);
+  const [bulkPasteText, setBulkPasteText] = useState('');
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [bulkStatusMsg, setBulkStatusMsg] = useState('');
+  const [bulkError, setBulkError] = useState('');
+
   // Rich Dish Editor (with Includes & Add-ons)
   const [showDishForm, setShowDishForm] = useState(false);
   const [editingDish, setEditingDish] = useState<MenuItem | null>(null);
@@ -301,8 +369,14 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
   const [profileCost, setProfileCost] = useState('');
   const [profileCover, setProfileCover] = useState('');
   const [profileFssai, setProfileFssai] = useState('');
+  const [profileFssaiDoc, setProfileFssaiDoc] = useState('');
+  const [profileFssaiDocName, setProfileFssaiDocName] = useState('');
   const [profileGst, setProfileGst] = useState('');
   const [profilePan, setProfilePan] = useState('');
+  const [profilePanDoc, setProfilePanDoc] = useState('');
+  const [profilePanDocName, setProfilePanDocName] = useState('');
+  const [profileMenuDoc, setProfileMenuDoc] = useState('');
+  const [profileMenuDocName, setProfileMenuDocName] = useState('');
   const [profileBankHolder, setProfileBankHolder] = useState('');
   const [profileBankName, setProfileBankName] = useState('');
   const [profileBankAcc, setProfileBankAcc] = useState('');
@@ -325,8 +399,14 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
       setProfileCost(String(partnerRestaurant.costForTwo));
       setProfileCover(partnerRestaurant.coverImage);
       setProfileFssai(partnerRestaurant.fssaiLicense || '');
+      setProfileFssaiDoc(partnerRestaurant.fssaiDocUrl || '');
+      setProfileFssaiDocName(partnerRestaurant.fssaiDocName || '');
       setProfileGst(partnerRestaurant.gstNumber || '');
       setProfilePan(partnerRestaurant.panNumber || '');
+      setProfilePanDoc(partnerRestaurant.panDocUrl || '');
+      setProfilePanDocName(partnerRestaurant.panDocName || '');
+      setProfileMenuDoc(partnerRestaurant.menuDocUrl || '');
+      setProfileMenuDocName(partnerRestaurant.menuDocName || '');
       setProfileBankHolder(partnerRestaurant.bankAccountHolder || '');
       setProfileBankName(partnerRestaurant.bankName || '');
       setProfileBankAcc(partnerRestaurant.bankAccountNumber || '');
@@ -441,6 +521,89 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
     setChangeProofName('');
     setChangeError('');
     setChangeModalOpen(true);
+  };
+
+  const openResubmitModal = () => {
+    if (!partnerRestaurant) return;
+    setResubmitForm({
+      name: partnerRestaurant.name || '',
+      ownerName: partnerRestaurant.ownerName || '',
+      ownerPhone: partnerRestaurant.ownerPhone || '',
+      address: partnerRestaurant.address || '',
+      city: partnerRestaurant.city || '',
+      fssaiLicense: partnerRestaurant.fssaiLicense || '',
+      fssaiDocUrl: partnerRestaurant.fssaiDocUrl || '',
+      fssaiDocName: partnerRestaurant.fssaiDocName || '',
+      gstNumber: partnerRestaurant.gstNumber || '',
+      panNumber: partnerRestaurant.panNumber || '',
+      panDocUrl: partnerRestaurant.panDocUrl || '',
+      panDocName: partnerRestaurant.panDocName || '',
+      menuDocUrl: partnerRestaurant.menuDocUrl || '',
+      menuDocName: partnerRestaurant.menuDocName || '',
+      bankAccountHolder: partnerRestaurant.bankAccountHolder || '',
+      bankName: partnerRestaurant.bankName || '',
+      bankAccountNumber: partnerRestaurant.bankAccountNumber || '',
+      bankIfsc: partnerRestaurant.bankIfsc || '',
+      bankBranch: partnerRestaurant.bankBranch || '',
+      upiId: partnerRestaurant.upiId || '',
+    });
+    setResubmitNote('');
+    setResubmitError('');
+    setResubmitModalOpen(true);
+  };
+
+  const handleConfirmResubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!partnerRestaurant) return;
+    if (!resubmitForm.fssaiLicense.trim()) {
+      setResubmitError('Please enter your FSSAI license number.');
+      return;
+    }
+    if (!resubmitForm.fssaiDocUrl) {
+      setResubmitError('Please upload your FSSAI certificate copy (image or PDF) before re-submitting.');
+      return;
+    }
+    if (
+      resubmitForm.ownerName.trim() &&
+      resubmitForm.bankAccountHolder.trim() &&
+      normalizeName(resubmitForm.ownerName) !== normalizeName(resubmitForm.bankAccountHolder)
+    ) {
+      setResubmitError('Account Holder Name must match your Name as per PAN Card.');
+      return;
+    }
+    const cleanPan = resubmitForm.panNumber.trim().toUpperCase();
+    const panBankMatched =
+      Boolean(resubmitForm.ownerName.trim() && resubmitForm.bankAccountHolder.trim()) &&
+      normalizeName(resubmitForm.ownerName) === normalizeName(resubmitForm.bankAccountHolder);
+
+    resubmitRestaurantForApproval(
+      partnerRestaurant.id,
+      {
+        name: resubmitForm.name.trim() || partnerRestaurant.name,
+        ownerName: resubmitForm.ownerName.trim() || partnerRestaurant.ownerName,
+        ownerPhone: resubmitForm.ownerPhone.trim() || partnerRestaurant.ownerPhone,
+        address: resubmitForm.address.trim() || partnerRestaurant.address,
+        city: resubmitForm.city.trim() || partnerRestaurant.city,
+        fssaiLicense: resubmitForm.fssaiLicense.trim(),
+        fssaiDocUrl: resubmitForm.fssaiDocUrl || undefined,
+        fssaiDocName: resubmitForm.fssaiDocName || undefined,
+        gstNumber: resubmitForm.gstNumber.trim().toUpperCase() || undefined,
+        panNumber: cleanPan || undefined,
+        panDocUrl: resubmitForm.panDocUrl || undefined,
+        panDocName: resubmitForm.panDocName || undefined,
+        menuDocUrl: resubmitForm.menuDocUrl || undefined,
+        menuDocName: resubmitForm.menuDocName || undefined,
+        bankAccountHolder: resubmitForm.bankAccountHolder.trim() || undefined,
+        bankNameVerified: panBankMatched,
+        bankName: resubmitForm.bankName.trim() || undefined,
+        bankAccountNumber: resubmitForm.bankAccountNumber.trim() || undefined,
+        bankIfsc: resubmitForm.bankIfsc.trim().toUpperCase() || undefined,
+        bankBranch: resubmitForm.bankBranch.trim() || undefined,
+        upiId: resubmitForm.upiId.trim() || undefined,
+      },
+      resubmitNote
+    );
+    setResubmitModalOpen(false);
   };
 
   const restNotifications = useMemo(
@@ -701,15 +864,6 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
       fail('Please upload your PAN Card photo/PDF to continue.');
       return;
     }
-    const aadhaarDigits = regAadhaar.replace(/\D/g, '');
-    if (aadhaarDigits.length !== 12) {
-      fail('Please enter a valid 12-digit Aadhaar Card number.');
-      return;
-    }
-    if (!regAadhaarDoc) {
-      fail('Please upload your Aadhaar Card photo/PDF to continue.');
-      return;
-    }
     if (!regBankHolder.trim()) {
       fail('Please enter the bank account holder name.');
       return;
@@ -739,9 +893,6 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
       panNumber: cleanPan,
       panDocUrl: regPanDoc,
       panDocName: regPanDocName,
-      aadhaarNumber: aadhaarDigits,
-      aadhaarDocUrl: regAadhaarDoc,
-      aadhaarDocName: regAadhaarDocName,
       bankAccountHolder: regBankHolder,
       bankNameVerified: isBankNameVerified,
       bankName: regBankName,
@@ -752,6 +903,8 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
       deliveryTimeMins: Number(regDeliveryMins) || 28,
       isPureVeg: regPureVeg,
       coverImage: regCover,
+      menuDocUrl: regMenuDoc || undefined,
+      menuDocName: regMenuDocName || undefined,
     });
   };
 
@@ -874,6 +1027,162 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
       `${res.originalKb} KB → ${res.compressedKb} KB (${res.savedPercent}% saved, ${res.format.toUpperCase()}).`,
       'success'
     );
+  };
+
+  const openBulkMenuImporter = () => {
+    setBulkError('');
+    setBulkStatusMsg('');
+    if (selectedCategory && selectedCategory !== 'ALL') {
+      setBulkDefaultCat(selectedCategory);
+    } else if (partnerRestaurant?.menuCategories?.[0]) {
+      setBulkDefaultCat(partnerRestaurant.menuCategories[0]);
+    }
+    setBulkModalOpen(true);
+  };
+
+  const handleBulkPdfFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBulkLoading(true);
+    setBulkError('');
+    setBulkStatusMsg(`Reading "${file.name}"...`);
+    try {
+      const { lines, pageCount, isScannedLikely } = await extractTextLinesFromPdf(file);
+      if (isScannedLikely) {
+        setBulkError(
+          'This PDF looks like a scanned photo (no selectable text found). Paste items in the Quick Paste box below or upload a CSV/text-based PDF.'
+        );
+        setBulkStatusMsg('');
+        return;
+      }
+      const parsed = parseMenuLines(lines, bulkDefaultCat);
+      if (parsed.length === 0) {
+        setBulkError(
+          `Found text across ${pageCount} page(s), but could not detect Dish + Price rows. Try Quick Paste (e.g. "Chicken Biryani - 240") or add rows manually below.`
+        );
+        setBulkPasteText(lines.slice(0, 60).join('\n'));
+        setBulkStatusMsg('');
+      } else {
+        setBulkDrafts((prev) => [...prev, ...parsed]);
+        const uniqueCats = new Set(parsed.map((p) => p.category));
+        setBulkStatusMsg(
+          `Extracted ${parsed.length} items across ${uniqueCats.size} ${uniqueCats.size === 1 ? 'category' : 'categories'} from ${pageCount} page(s). Review, edit names, descriptions & add-ons below!`
+        );
+      }
+    } catch {
+      setBulkError('Could not read this PDF file. Try uploading a CSV or pasting menu items below.');
+      setBulkStatusMsg('');
+    } finally {
+      setBulkLoading(false);
+    }
+  };
+
+  const handleBulkCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBulkError('');
+    const text = await file.text();
+    const parsed = parseCsvMenuText(text, bulkDefaultCat);
+    if (parsed.length === 0) {
+      setBulkError('No valid Name + Price rows found in this CSV. Download the sample CSV format to match columns.');
+      return;
+    }
+    setBulkDrafts((prev) => [...prev, ...parsed]);
+    setBulkStatusMsg(`Loaded ${parsed.length} items from "${file.name}". Review & edit before importing.`);
+  };
+
+  const handleBulkParseText = () => {
+    setBulkError('');
+    const lines = bulkPasteText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) {
+      setBulkError('Paste your menu lines first (one dish per line with price).');
+      return;
+    }
+    const parsed = parseMenuLines(lines, bulkDefaultCat);
+    if (parsed.length === 0) {
+      setBulkError('Could not find items with prices. Example: "Chicken Biryani - 240" or "Paneer Tikka | 220 | Starters".');
+      return;
+    }
+    setBulkDrafts((prev) => [...prev, ...parsed]);
+    setBulkStatusMsg(`Parsed ${parsed.length} items from text. Edit details & click Import below.`);
+    setBulkPasteText('');
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const blob = new Blob(['\uFEFF' + buildSampleMenuCsv()], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'zhingat-menu-sample.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const updateBulkDraft = (id: string, patch: Partial<ParsedMenuDraft>) => {
+    setBulkDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  };
+
+  const addBlankBulkDraft = () => {
+    setBulkDrafts((prev) => [
+      ...prev,
+      {
+        id: createDraftId(),
+        name: '',
+        category: bulkDefaultCat || 'Main Course',
+        price: 150,
+        isVeg: true,
+        description: '',
+        imageUrl: '',
+        addonsText: '',
+        prepTimeMins: 20,
+      },
+    ]);
+  };
+
+  const removeBulkDraft = (id: string) => {
+    setBulkDrafts((prev) => prev.filter((d) => d.id !== id));
+  };
+
+  const handleBulkDraftImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, draftId: string) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const res = await compressImageFile(file, { maxWidth: 600, maxHeight: 600, targetMaxKb: 35 });
+    updateBulkDraft(draftId, { imageUrl: res.dataUrl });
+  };
+
+  const handleBulkImportCommit = () => {
+    if (!partnerRestaurant) return;
+    const valid = bulkDrafts.filter((d) => d.name.trim().length > 0 && Number(d.price) > 0);
+    if (valid.length === 0) {
+      setBulkError('Add at least one item with a valid name and price before importing.');
+      return;
+    }
+    bulkAddMenuItems(
+      partnerRestaurant.id,
+      valid.map((d) => ({
+        name: d.name.trim(),
+        category: d.category.trim() || bulkDefaultCat || 'Main Course',
+        price: Math.max(1, Math.round(Number(d.price))),
+        isVeg: d.isVeg,
+        description: d.description.trim() || `Freshly prepared ${d.name.trim()}.`,
+        imageUrl: d.imageUrl.trim() || bulkDefaultImg || partnerRestaurant.coverImage || IMAGES.biryani,
+        isAvailable: true,
+        isBestseller: false,
+        prepTimeMins: Math.max(5, Number(d.prepTimeMins) || 20),
+        includes: [],
+        addons: parseAddonsText(d.addonsText).map((a) => ({ ...a, isVeg: d.isVeg })),
+      }))
+    );
+    setBulkDrafts([]);
+    setBulkPasteText('');
+    setBulkStatusMsg('');
+    setBulkError('');
+    setBulkModalOpen(false);
   };
 
   const handleExportCsv = () => {
@@ -1197,14 +1506,14 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   </div>
                 </div>
 
-                {/* Mandatory KYC Documents (FSSAI + PAN + Aadhaar + Uploads) */}
+                {/* Mandatory KYC Documents (FSSAI + PAN + Uploads) */}
                 <div className="space-y-3 rounded-xl border border-[#D92B3A]/25 bg-[#FEF2F2]/40 p-4">
                   <div className="flex items-center justify-between">
                     <p className="flex items-center gap-1.5 text-xs font-bold text-[#141210]">
                       <FileText className="h-4 w-4 text-[#D92B3A]" />
                       KYC Documents (Mandatory Uploads)
                     </p>
-                    <span className="text-[10px] font-semibold text-[#D92B3A]">All 3 required</span>
+                    <span className="text-[10px] font-semibold text-[#D92B3A]">FSSAI &amp; PAN required</span>
                   </div>
 
                   {/* 1. FSSAI License + Upload */}
@@ -1261,36 +1570,6 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                           accept="image/*,.pdf"
                           className="hidden"
                           onChange={(e) => handleDocUpload(e, setRegPanDoc, setRegPanDocName)}
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* 3. Aadhaar Card Number + Upload */}
-                  <div className="grid gap-2.5 rounded-lg border border-[#E6E2DC] bg-white p-3 sm:grid-cols-2 sm:items-end">
-                    <div>
-                      <label className="text-[11px] font-semibold text-[#141210]">Aadhaar Card Number *</label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={14}
-                        value={regAadhaar}
-                        onChange={(e) => { setRegAadhaar(e.target.value.replace(/[^\d\s]/g, '')); setRegError(''); }}
-                        placeholder="12-digit Aadhaar number"
-                        className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-xs font-mono focus:border-[#D92B3A] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className={`flex w-full items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-xs font-semibold cursor-pointer transition-colors ${regAadhaarDoc ? 'border-[#15803D] bg-[#15803D]/5 text-[#15803D]' : 'border-[#D92B3A]/50 bg-[#FEF2F2] text-[#D92B3A] hover:bg-[#FEE2E2]'}`}>
-                        <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-                          {regAadhaarDoc ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <Upload className="h-3.5 w-3.5 shrink-0" />}
-                          <span className="truncate">{regAadhaarDoc ? regAadhaarDocName : 'Upload Aadhaar Card *'}</span>
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*,.pdf"
-                          className="hidden"
-                          onChange={(e) => handleDocUpload(e, setRegAadhaarDoc, setRegAadhaarDocName)}
                         />
                       </label>
                     </div>
@@ -1401,26 +1680,62 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                     </button>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-4 rounded-xl border border-[#E6E2DC] bg-[#F8F7F4] p-3">
-                  <FoodImage src={regCover} alt="Cover" className="h-16 w-24 shrink-0 rounded-lg object-cover" />
-                  <div className="min-w-[180px] flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#141210] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer">
-                        <ImagePlus className="h-3 w-3" />
-                        <span>Upload cover (Auto-KB)</span>
-                        <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e, setRegCover)} />
-                      </label>
-                      <span className="text-[10px] font-mono text-[#6B655E]">
-                        {getImageStorageLabel(regCover)}
-                      </span>
+                {/* Shop Photo / Cover Image Upload */}
+                <div className="space-y-2 rounded-xl border border-[#E6E2DC] bg-[#F8F7F4] p-3.5">
+                  <p className="text-xs font-bold text-[#141210]">Shop Photo / Cover Image</p>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <FoodImage src={regCover} alt="Shop photo preview" className="h-16 w-24 shrink-0 rounded-lg object-cover border border-[#E6E2DC]" />
+                    <div className="min-w-[180px] flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#141210] px-2.5 py-1.5 text-[11px] font-semibold text-white cursor-pointer">
+                          <ImagePlus className="h-3.5 w-3.5" />
+                          <span>Upload Shop Image</span>
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e, setRegCover)} />
+                        </label>
+                        <span className="text-[10px] font-mono text-[#6B655E]">
+                          {getImageStorageLabel(regCover)}
+                        </span>
+                      </div>
+                      <input
+                        type="url"
+                        value={regCover.startsWith('data:') ? '' : regCover}
+                        onChange={(e) => e.target.value && setRegCover(e.target.value.trim())}
+                        placeholder="Or paste direct shop image URL..."
+                        className="block w-full rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px]"
+                      />
                     </div>
-                    <input
-                      type="url"
-                      value={regCover.startsWith('data:') ? '' : regCover}
-                      onChange={(e) => e.target.value && setRegCover(e.target.value.trim())}
-                      placeholder="Recommended: paste image URL (0 KB DB)..."
-                      className="block w-full rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px]"
-                    />
+                  </div>
+                </div>
+
+                {/* Menu Card PDF / Photo Upload */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E2DC] bg-[#F8F7F4] p-3.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-[#141210]">Menu Card Upload (PDF or Photo, Optional)</p>
+                    <p className="mt-0.5 truncate text-[11px] text-[#6B655E]">
+                      {regMenuDoc ? `Uploaded: ${regMenuDocName || 'menu-card'}` : 'Upload your restaurant menu card for verification. You can also bulk import dishes from PDF after login.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-semibold cursor-pointer ${regMenuDoc ? 'border-[#15803D] bg-[#15803D]/10 text-[#15803D]' : 'border-[#141210] bg-white text-[#141210] hover:bg-[#FAF9F7]'}`}>
+                      {regMenuDoc ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Upload className="h-3.5 w-3.5" />}
+                      <span>{regMenuDoc ? 'Replace Menu' : 'Upload Menu PDF/Img'}</span>
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf,.pdf"
+                        className="hidden"
+                        onChange={(e) => handleDocUpload(e, setRegMenuDoc, setRegMenuDocName)}
+                      />
+                    </label>
+                    {regMenuDoc && (
+                      <button
+                        type="button"
+                        onClick={() => { setRegMenuDoc(''); setRegMenuDocName(''); }}
+                        className="rounded-lg p-1.5 text-[#6B655E] hover:bg-white hover:text-[#D92B3A] cursor-pointer"
+                        title="Remove menu file"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
                 {regError && (
@@ -1855,6 +2170,74 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                 </button>
               </div>
             </div>
+          ) : partnerRestaurant.status === 'rejected' ? (
+            <div className="rounded-2xl border-2 border-[#D92B3A]/40 bg-[#FEF2F2] p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex items-start gap-3 max-w-2xl">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D92B3A] text-white">
+                    <ShieldAlert className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h2 className="font-display text-lg font-bold text-[#991B1B]">
+                      Application Rejected — Fix &amp; Re-submit
+                    </h2>
+                    <p className="text-xs text-[#7F1D1D]">
+                      Please update the requested document or details below and re-submit your shop for verification.
+                    </p>
+                    <div className="rounded-xl border border-[#D92B3A]/25 bg-white px-4 py-3 text-sm text-[#141210]">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#D92B3A]">
+                        Reason for Rejection
+                      </p>
+                      <p className="mt-1 font-medium leading-relaxed">
+                        {partnerRestaurant.rejectionReason ||
+                          'Some uploaded details or documents need correction. Please check and re-upload.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 border-t border-[#D92B3A]/15 pt-4">
+                <button
+                  type="button"
+                  onClick={openResubmitModal}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#D92B3A] px-4 py-2 text-xs font-bold text-white hover:bg-[#B91E2C] cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Fix &amp; Re-submit for Approval
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('profile')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-white px-3.5 py-2 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2] cursor-pointer"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Edit Profile &amp; Upload Docs
+                </button>
+                <a
+                  href={buildWhatsappUrl(
+                    storeConfig.supportWhatsapp || storeConfig.supportPhone,
+                    `Hello ${storeConfig.brandName} Support, my restaurant "${partnerRestaurant.name}" application was rejected. Reason: "${partnerRestaurant.rejectionReason || 'Needs update'}". Please help.`
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#16A34A] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#15803D]"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  WhatsApp Support
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTicketCategory('KYC or bank update');
+                    setTab('help');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                >
+                  <LifeBuoy className="h-3.5 w-3.5" />
+                  Need Help?
+                </button>
+              </div>
+            </div>
           ) : partnerRestaurant.status !== 'approved' && (
             <div className="rounded-2xl border border-[#D97706]/30 bg-[#FFFBEB] p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1862,13 +2245,10 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
                   <div>
                     <h2 className="font-display text-base font-semibold">
-                      {partnerRestaurant.status === 'pending'
-                        ? 'Waiting for Approval'
-                        : 'Account status: ' + partnerRestaurant.status}
+                      Waiting for Approval
                     </h2>
                     <p className="mt-1 text-xs text-[#6B655E]">
-                      {partnerRestaurant.rejectionReason ||
-                        'Your restaurant registration has been received and is waiting for approval. Once verified, your shop will go live automatically.'}
+                      Your restaurant registration has been received and is waiting for approval. Once verified, your shop will go live automatically.
                     </p>
                   </div>
                 </div>
@@ -2194,6 +2574,14 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={openBulkMenuImporter}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#15803D]/40 bg-[#F0FDF4] px-3.5 py-2 text-xs font-semibold text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer"
+                  >
+                    <FileSpreadsheet className="h-4 w-4" />
+                    <span>Bulk Import (PDF / CSV)</span>
+                  </button>
                   <button
                     onClick={() => setShowAddCat(true)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
@@ -3324,7 +3712,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                       <option value="Order or rider issue">Order or Rapido rider issue</option>
                       <option value="Payout or refund query">Payout / Settlement / Refund deduction query</option>
                       <option value="Menu or photo update">Menu / Price / Dish photo help</option>
-                      <option value="KYC or bank update">FSSAI / PAN / Aadhaar / Bank KYC update</option>
+                      <option value="KYC or bank update">FSSAI / PAN / Bank KYC update</option>
                       <option value="Technical or login help">Technical / Login / Password help</option>
                       <option value="Other">Other restaurant help</option>
                     </select>
@@ -3526,14 +3914,20 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   deliveryTimeMins: Number(profileTime) || partnerRestaurant.deliveryTimeMins,
                   costForTwo: Number(profileCost) || partnerRestaurant.costForTwo,
                   coverImage: profileCover,
+                  menuDocUrl: profileMenuDoc || undefined,
+                  menuDocName: profileMenuDocName || undefined,
                   isPureVeg: profilePureVeg,
-                  // Bank & KYC fields are locked once approved — only Admin can update or approve a change request
+                  // Bank & KYC fields are locked once approved — only Verification Team can approve a change request
                   ...(isBankKycLocked
                     ? {}
                     : {
                         fssaiLicense: profileFssai,
+                        fssaiDocUrl: profileFssaiDoc || undefined,
+                        fssaiDocName: profileFssaiDocName || undefined,
                         gstNumber: profileGst,
                         panNumber: profilePan.toUpperCase(),
+                        panDocUrl: profilePanDoc || undefined,
+                        panDocName: profilePanDocName || undefined,
                         bankAccountHolder: profileBankHolder,
                         bankName: profileBankName,
                         bankAccountNumber: profileBankAcc,
@@ -3600,26 +3994,58 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                     </div>
                   </div>
                 </div>
-                <div className="mt-4 flex flex-wrap items-center gap-4 rounded-xl border border-[#E6E2DC] bg-[#F8F7F4] p-3">
-                  <FoodImage src={profileCover} alt="Cover" className="h-16 w-24 shrink-0 rounded-lg object-cover" />
-                  <div className="min-w-[200px] flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#141210] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer">
-                        <ImagePlus className="h-3.5 w-3.5" />
-                        <span>Upload cover photo (Auto-KB)</span>
-                        <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e, setProfileCover)} />
-                      </label>
-                      <span className="text-[11px] font-mono text-[#6B655E]">
-                        {getImageStorageLabel(profileCover)}
-                      </span>
+                <div className="mt-4 space-y-2 rounded-xl border border-[#E6E2DC] bg-[#F8F7F4] p-3.5">
+                  <p className="text-xs font-bold text-[#141210]">Shop Photo / Cover Image</p>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <FoodImage src={profileCover} alt="Shop photo" className="h-16 w-24 shrink-0 rounded-lg object-cover border border-[#E6E2DC]" />
+                    <div className="min-w-[200px] flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#141210] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer">
+                          <ImagePlus className="h-3.5 w-3.5" />
+                          <span>Upload Shop Image</span>
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e, setProfileCover)} />
+                        </label>
+                        <span className="text-[11px] font-mono text-[#6B655E]">
+                          {getImageStorageLabel(profileCover)}
+                        </span>
+                      </div>
+                      <input
+                        type="url"
+                        value={profileCover.startsWith('data:') ? '' : profileCover}
+                        onChange={(e) => e.target.value && setProfileCover(e.target.value.trim())}
+                        placeholder="Recommended: paste direct shop image URL..."
+                        className="block w-full rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs"
+                      />
                     </div>
-                    <input
-                      type="url"
-                      value={profileCover.startsWith('data:') ? '' : profileCover}
-                      onChange={(e) => e.target.value && setProfileCover(e.target.value.trim())}
-                      placeholder="Recommended: paste direct image URL (0 KB in database)..."
-                      className="block w-full rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs"
-                    />
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E2DC] bg-[#F8F7F4] p-3.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-[#141210]">Menu Card (PDF / Image)</p>
+                    <p className="mt-0.5 truncate text-[11px] text-[#6B655E]">
+                      {profileMenuDoc ? `Uploaded: ${profileMenuDocName || 'menu-card'}` : 'Upload your restaurant menu card PDF or photo.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {profileMenuDoc && (
+                      <a
+                        href={profileMenuDoc}
+                        download={profileMenuDocName || 'menu-card'}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#FAF9F7]"
+                      >
+                        <Download className="h-3.5 w-3.5" /> View
+                      </a>
+                    )}
+                    <label className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${profileMenuDoc ? 'border-[#15803D] bg-[#15803D]/10 text-[#15803D]' : 'border-[#141210] bg-white text-[#141210]'}`}>
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{profileMenuDoc ? 'Replace Menu' : 'Upload Menu PDF/Img'}</span>
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf,.pdf"
+                        className="hidden"
+                        onChange={(e) => handleDocUpload(e, setProfileMenuDoc, setProfileMenuDocName)}
+                      />
+                    </label>
                   </div>
                 </div>
               </div>
@@ -3942,15 +4368,311 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                     />
                   </div>
                 </div>
+
+                {!isBankKycLocked && (
+                  <div className="space-y-2.5 rounded-xl border border-[#E6E2DC] bg-[#FAF9F7] p-4">
+                    <p className="text-xs font-bold text-[#141210]">
+                      Upload / Replace KYC Documents (FSSAI &amp; PAN)
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="rounded-lg border border-[#E6E2DC] bg-white p-3 space-y-2">
+                        <p className="text-[11px] font-semibold text-[#141210]">FSSAI Certificate</p>
+                        <p className="truncate text-[10px] text-[#6B655E]">
+                          {profileFssaiDocName || (profileFssaiDoc ? 'Uploaded ✓' : 'Not uploaded yet')}
+                        </p>
+                        <label className="inline-flex items-center gap-1 rounded-md bg-[#141210] px-2.5 py-1.5 text-[11px] font-semibold text-white cursor-pointer">
+                          <Upload className="h-3 w-3" />
+                          <span>{profileFssaiDoc ? 'Replace' : 'Upload'}</span>
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf"
+                            className="hidden"
+                            onChange={(e) => handleDocUpload(e, setProfileFssaiDoc, setProfileFssaiDocName)}
+                          />
+                        </label>
+                      </div>
+                      <div className="rounded-lg border border-[#E6E2DC] bg-white p-3 space-y-2">
+                        <p className="text-[11px] font-semibold text-[#141210]">PAN Card</p>
+                        <p className="truncate text-[10px] text-[#6B655E]">
+                          {profilePanDocName || (profilePanDoc ? 'Uploaded ✓' : 'Not uploaded yet')}
+                        </p>
+                        <label className="inline-flex items-center gap-1 rounded-md bg-[#141210] px-2.5 py-1.5 text-[11px] font-semibold text-white cursor-pointer">
+                          <Upload className="h-3 w-3" />
+                          <span>{profilePanDoc ? 'Replace' : 'Upload'}</span>
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf"
+                            className="hidden"
+                            onChange={(e) => handleDocUpload(e, setProfilePanDoc, setProfilePanDocName)}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              <button type="submit" className="rounded-lg bg-[#D92B3A] px-5 py-2.5 text-xs font-semibold text-white cursor-pointer">
-                {isBankKycLocked ? 'Save shop details & schedule' : 'Save shop & bank details'}
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="submit" className="rounded-lg bg-[#D92B3A] px-5 py-2.5 text-xs font-semibold text-white cursor-pointer">
+                  {isBankKycLocked ? 'Save shop details & schedule' : 'Save shop & bank details'}
+                </button>
+                {partnerRestaurant.status === 'rejected' && (
+                  <button
+                    type="button"
+                    onClick={openResubmitModal}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#166534] cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Re-submit for Approval
+                  </button>
+                )}
+              </div>
             </form>
           )}
         </main>
       </div>
+
+      {/* Fix & Re-submit Rejected Application Modal */}
+      {resubmitModalOpen && partnerRestaurant && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+          <form
+            onSubmit={handleConfirmResubmit}
+            className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#F0ECE6] pb-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wide text-[#D92B3A]">
+                  Re-submit Application
+                </p>
+                <h3 className="mt-0.5 font-display text-lg font-bold text-[#141210]">
+                  Fix Details &amp; Re-upload Documents
+                </h3>
+                <p className="text-xs text-[#6B655E]">
+                  Once re-submitted, your restaurant returns to &quot;Waiting for Approval&quot; for quick verification.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResubmitModalOpen(false)}
+                className="rounded-lg p-1 text-[#6B655E] hover:bg-[#F4F1EC] cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {partnerRestaurant.rejectionReason && (
+              <div className="rounded-xl border border-[#D92B3A]/25 bg-[#FEF2F2] px-4 py-3 text-xs">
+                <p className="font-bold uppercase tracking-wide text-[#D92B3A]">Reason for Rejection</p>
+                <p className="mt-1 text-sm font-medium text-[#141210]">{partnerRestaurant.rejectionReason}</p>
+              </div>
+            )}
+
+            {resubmitError && (
+              <p className="rounded-lg border border-[#D92B3A]/30 bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#D92B3A]">
+                {resubmitError}
+              </p>
+            )}
+
+            <div className="space-y-2.5 rounded-xl border border-[#E6E2DC] bg-[#FAF9F7] p-4">
+              <p className="text-xs font-bold text-[#141210]">Upload / Replace Documents (Auto-compressed, PDF also supported)</p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border border-[#E6E2DC] bg-white p-3 space-y-2">
+                  <p className="text-[11px] font-bold text-[#141210]">FSSAI Certificate *</p>
+                  <p className="truncate text-[10px] text-[#6B655E]">
+                    {resubmitForm.fssaiDocName || (resubmitForm.fssaiDocUrl ? 'Uploaded ✓' : 'Missing — required')}
+                  </p>
+                  <label className="inline-flex items-center gap-1 rounded-md bg-[#D92B3A] px-2.5 py-1.5 text-[11px] font-semibold text-white cursor-pointer">
+                    <Upload className="h-3 w-3" />
+                    <span>{resubmitForm.fssaiDocUrl ? 'Replace FSSAI' : 'Upload FSSAI'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleDocUpload(
+                          e,
+                          (url) => {
+                            setResubmitForm((p) => ({ ...p, fssaiDocUrl: url }));
+                            setResubmitError('');
+                          },
+                          (name) => setResubmitForm((p) => ({ ...p, fssaiDocName: name }))
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+
+                <div className="rounded-lg border border-[#E6E2DC] bg-white p-3 space-y-2">
+                  <p className="text-[11px] font-bold text-[#141210]">PAN Card</p>
+                  <p className="truncate text-[10px] text-[#6B655E]">
+                    {resubmitForm.panDocName || (resubmitForm.panDocUrl ? 'Uploaded ✓' : 'Not uploaded')}
+                  </p>
+                  <label className="inline-flex items-center gap-1 rounded-md bg-[#141210] px-2.5 py-1.5 text-[11px] font-semibold text-white cursor-pointer">
+                    <Upload className="h-3 w-3" />
+                    <span>{resubmitForm.panDocUrl ? 'Replace PAN' : 'Upload PAN'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleDocUpload(
+                          e,
+                          (url) => setResubmitForm((p) => ({ ...p, panDocUrl: url })),
+                          (name) => setResubmitForm((p) => ({ ...p, panDocName: name }))
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+
+                <div className="rounded-lg border border-[#E6E2DC] bg-white p-3 space-y-2">
+                  <p className="text-[11px] font-bold text-[#141210]">Menu Card (PDF / Image)</p>
+                  <p className="truncate text-[10px] text-[#6B655E]">
+                    {resubmitForm.menuDocName || (resubmitForm.menuDocUrl ? 'Uploaded ✓' : 'Not uploaded')}
+                  </p>
+                  <label className="inline-flex items-center gap-1 rounded-md bg-[#141210] px-2.5 py-1.5 text-[11px] font-semibold text-white cursor-pointer">
+                    <Upload className="h-3 w-3" />
+                    <span>{resubmitForm.menuDocUrl ? 'Replace Menu' : 'Upload Menu'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleDocUpload(
+                          e,
+                          (url) => setResubmitForm((p) => ({ ...p, menuDocUrl: url })),
+                          (name) => setResubmitForm((p) => ({ ...p, menuDocName: name }))
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs font-medium text-[#6B655E]">Restaurant Name</label>
+                <input
+                  type="text"
+                  value={resubmitForm.name}
+                  onChange={(e) => setResubmitForm((p) => ({ ...p, name: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-[#6B655E]">Name as per PAN Card</label>
+                <input
+                  type="text"
+                  value={resubmitForm.ownerName}
+                  onChange={(e) => setResubmitForm((p) => ({ ...p, ownerName: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-[#6B655E]">FSSAI License No. *</label>
+                <input
+                  type="text"
+                  value={resubmitForm.fssaiLicense}
+                  onChange={(e) => setResubmitForm((p) => ({ ...p, fssaiLicense: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-[#6B655E]">PAN Number</label>
+                <input
+                  type="text"
+                  value={resubmitForm.panNumber}
+                  onChange={(e) => setResubmitForm((p) => ({ ...p, panNumber: e.target.value.toUpperCase() }))}
+                  className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-[#6B655E]">GSTIN</label>
+                <input
+                  type="text"
+                  value={resubmitForm.gstNumber}
+                  onChange={(e) => setResubmitForm((p) => ({ ...p, gstNumber: e.target.value.toUpperCase() }))}
+                  className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-[#6B655E]">Bank Account Holder Name</label>
+                <input
+                  type="text"
+                  value={resubmitForm.bankAccountHolder}
+                  onChange={(e) => setResubmitForm((p) => ({ ...p, bankAccountHolder: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-[#6B655E]">Bank Name</label>
+                <input
+                  type="text"
+                  value={resubmitForm.bankName}
+                  onChange={(e) => setResubmitForm((p) => ({ ...p, bankName: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-[#6B655E]">Account Number</label>
+                <input
+                  type="text"
+                  value={resubmitForm.bankAccountNumber}
+                  onChange={(e) => setResubmitForm((p) => ({ ...p, bankAccountNumber: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-[#6B655E]">IFSC Code</label>
+                <input
+                  type="text"
+                  value={resubmitForm.bankIfsc}
+                  onChange={(e) => setResubmitForm((p) => ({ ...p, bankIfsc: e.target.value.toUpperCase() }))}
+                  className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm font-mono uppercase"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-medium text-[#6B655E]">Shop Address</label>
+                <input
+                  type="text"
+                  value={resubmitForm.address}
+                  onChange={(e) => setResubmitForm((p) => ({ ...p, address: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-[#141210]">Note about what you fixed (optional)</label>
+              <textarea
+                rows={2}
+                value={resubmitNote}
+                onChange={(e) => setResubmitNote(e.target.value)}
+                placeholder="e.g. Uploaded a clear FSSAI certificate photo and corrected bank holder name."
+                className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[#F0ECE6] pt-3">
+              <button
+                type="button"
+                onClick={() => setResubmitModalOpen(false)}
+                className="rounded-lg border border-[#E6E2DC] px-4 py-2 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-5 py-2 text-xs font-bold text-white hover:bg-[#166534] cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Re-submit for Approval
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Bank & KYC Change Request Modal */}
       {changeModalOpen && (
@@ -4282,6 +5004,287 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
               >
                 Delete category
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Menu Importer Modal (PDF / CSV / Quick Paste -> Editable Review Table) */}
+      {bulkModalOpen && partnerRestaurant && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-5">
+          <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3 border-b border-[#E6E2DC] px-5 py-4">
+              <div>
+                <h3 className="flex items-center gap-2 font-display text-lg font-bold text-[#141210]">
+                  <FileSpreadsheet className="h-5 w-5 text-[#15803D]" />
+                  Bulk Menu Import (PDF / CSV / Paste)
+                </h3>
+                <p className="mt-0.5 text-xs text-[#6B655E]">
+                  Upload your menu PDF or CSV. Dishes auto-sort into categories — then edit names, descriptions, prices &amp; add-ons before importing.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBulkModalOpen(false)}
+                className="rounded-lg p-1.5 text-[#6B655E] hover:bg-[#F8F7F4] cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {/* Upload Controls Row */}
+              <div className="grid gap-3 md:grid-cols-3">
+                <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#D92B3A]/40 bg-[#FEF2F2]/60 p-4 text-center cursor-pointer hover:bg-[#FEE2E2]/60 transition-colors">
+                  {bulkLoading ? (
+                    <Loader2 className="h-6 w-6 animate-spin text-[#D92B3A]" />
+                  ) : (
+                    <FileText className="h-6 w-6 text-[#D92B3A]" />
+                  )}
+                  <span className="text-xs font-bold text-[#141210]">Upload Menu PDF</span>
+                  <span className="text-[11px] text-[#6B655E]">Auto-detects categories &amp; prices</span>
+                  <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={handleBulkPdfFile} />
+                </label>
+
+                <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#15803D]/40 bg-[#F0FDF4] p-4 text-center cursor-pointer hover:bg-[#DCFCE7] transition-colors">
+                  <FileSpreadsheet className="h-6 w-6 text-[#15803D]" />
+                  <span className="text-xs font-bold text-[#141210]">Upload CSV File</span>
+                  <span className="text-[11px] text-[#6B655E]">Exact columns: Name, Price, Category...</span>
+                  <input type="file" accept=".csv,text/csv" className="hidden" onChange={handleBulkCsvFile} />
+                </label>
+
+                <div className="flex flex-col justify-between gap-2 rounded-xl border border-[#E6E2DC] bg-[#FAF9F7] p-3.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#141210]">Default Category</label>
+                    <input
+                      type="text"
+                      value={bulkDefaultCat}
+                      onChange={(e) => setBulkDefaultCat(e.target.value)}
+                      placeholder="e.g. Main Course"
+                      className="mt-1 w-full rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadSampleCsv}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#141210] hover:bg-[#F0ECE6] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download Sample CSV
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick Paste Box */}
+              <div className="space-y-2 rounded-xl border border-[#E6E2DC] bg-[#FAF9F7] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[#141210]">Or Paste Menu Text (works for scanned PDFs too)</p>
+                  <button
+                    type="button"
+                    onClick={handleBulkParseText}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#141210] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#2A2622] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Extract Items
+                  </button>
+                </div>
+                <textarea
+                  rows={3}
+                  value={bulkPasteText}
+                  onChange={(e) => setBulkPasteText(e.target.value)}
+                  placeholder={`STARTERS\nPaneer Tikka - 220\nChicken Lollipop - 240\nBIRYANI\nChicken Dum Biryani | 260 | Biryani | Slow-cooked basmati rice | Non-Veg | Extra Raita:30`}
+                  className="w-full rounded-lg border border-[#E6E2DC] bg-white px-3 py-2 text-xs font-mono focus:border-[#D92B3A] focus:outline-none"
+                />
+              </div>
+
+              {/* Fallback Image URL for rows without image */}
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#E6E2DC] bg-white px-3.5 py-2.5">
+                <span className="text-[11px] font-semibold text-[#6B655E]">Default image for items without photo:</span>
+                <input
+                  type="url"
+                  value={bulkDefaultImg}
+                  onChange={(e) => setBulkDefaultImg(e.target.value)}
+                  placeholder="https://..."
+                  className="min-w-[200px] flex-1 rounded-lg border border-[#E6E2DC] px-2.5 py-1 text-xs"
+                />
+              </div>
+
+              {bulkError && (
+                <div className="flex items-start gap-2 rounded-xl border border-[#D92B3A]/30 bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-semibold text-[#D92B3A]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{bulkError}</span>
+                </div>
+              )}
+
+              {bulkStatusMsg && (
+                <div className="flex items-start gap-2 rounded-xl border border-[#15803D]/30 bg-[#F0FDF4] px-3.5 py-2.5 text-xs font-semibold text-[#15803D]">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{bulkStatusMsg}</span>
+                </div>
+              )}
+
+              {/* Editable Review Table */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[#141210]">
+                    Review &amp; Edit Products ({bulkDrafts.length})
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={addBlankBulkDraft}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Row
+                    </button>
+                    {bulkDrafts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => { setBulkDrafts([]); setBulkStatusMsg(''); }}
+                        className="rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#D92B3A] hover:bg-[#FEF2F2] cursor-pointer"
+                      >
+                        Clear List
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {bulkDrafts.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#E6E2DC] bg-[#FAF9F7] px-4 py-8 text-center text-xs text-[#6B655E]">
+                    Upload a Menu PDF / CSV or paste menu text above to preview and edit your products here.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {bulkDrafts.map((row, idx) => (
+                      <div key={row.id} className="rounded-xl border border-[#E6E2DC] bg-[#FAF9F7] p-3 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-mono font-bold text-[#6B655E]">#{idx + 1}</span>
+                          <input
+                            type="text"
+                            value={row.name}
+                            onChange={(e) => updateBulkDraft(row.id, { name: e.target.value })}
+                            placeholder="Dish Name *"
+                            className="min-w-[180px] flex-1 rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-xs font-semibold"
+                          />
+                          <input
+                            type="text"
+                            value={row.category}
+                            onChange={(e) => updateBulkDraft(row.id, { category: e.target.value })}
+                            placeholder="Category"
+                            list="zhingat-bulk-cats"
+                            className="w-36 rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-xs"
+                          />
+                          <div className="flex items-center gap-1 rounded-lg border border-[#E6E2DC] bg-white px-2 py-1">
+                            <span className="text-xs font-semibold text-[#6B655E]">₹</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={row.price}
+                              onChange={(e) => updateBulkDraft(row.id, { price: Number(e.target.value) })}
+                              className="w-16 text-xs font-mono font-bold focus:outline-none"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => updateBulkDraft(row.id, { isVeg: !row.isVeg })}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                              row.isVeg
+                                ? 'border-[#15803D]/40 bg-[#F0FDF4] text-[#15803D]'
+                                : 'border-[#B91C1C]/40 bg-[#FEF2F2] text-[#B91C1C]'
+                            }`}
+                          >
+                            <VegMark isVeg={row.isVeg} />
+                            <span>{row.isVeg ? 'Veg' : 'Non-Veg'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeBulkDraft(row.id)}
+                            className="rounded-lg p-1.5 text-[#6B655E] hover:bg-white hover:text-[#D92B3A] cursor-pointer"
+                            title="Remove row"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        <div className="grid gap-2 md:grid-cols-3">
+                          <input
+                            type="text"
+                            value={row.description}
+                            onChange={(e) => updateBulkDraft(row.id, { description: e.target.value })}
+                            placeholder="Description (e.g. Spicy gravy with butter)"
+                            className="rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px]"
+                          />
+                          <input
+                            type="text"
+                            value={row.addonsText}
+                            onChange={(e) => updateBulkDraft(row.id, { addonsText: e.target.value })}
+                            placeholder="Add-ons (Extra Cheese:30, Raita:25)"
+                            className="rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px]"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="url"
+                              value={row.imageUrl.startsWith('data:') ? '' : row.imageUrl}
+                              onChange={(e) => updateBulkDraft(row.id, { imageUrl: e.target.value })}
+                              placeholder={row.imageUrl.startsWith('data:') ? 'Photo uploaded ✓' : 'Image URL (optional)'}
+                              className="min-w-0 flex-1 rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px]"
+                            />
+                            <label className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#141210] px-2 py-1.5 text-[10px] font-semibold text-white cursor-pointer">
+                              <ImagePlus className="h-3 w-3" />
+                              <span>Photo</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => handleBulkDraftImageUpload(e, row.id)}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <datalist id="zhingat-bulk-cats">
+                  {(partnerRestaurant.menuCategories || []).map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                  <option value="Starters" />
+                  <option value="Main Course" />
+                  <option value="Biryani" />
+                  <option value="Chinese" />
+                  <option value="Breads" />
+                  <option value="Beverages" />
+                  <option value="Desserts" />
+                </datalist>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E6E2DC] bg-[#FAF9F7] px-5 py-3.5">
+              <p className="text-[11px] text-[#6B655E]">
+                New categories are created automatically when imported. Add-on format: <span className="font-mono">Name:Price, Name:Price</span>
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkModalOpen(false)}
+                  className="rounded-lg border border-[#E6E2DC] bg-white px-4 py-2 text-xs font-semibold text-[#141210] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkDrafts.length === 0}
+                  onClick={handleBulkImportCommit}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-5 py-2 text-xs font-bold text-white hover:bg-[#166534] disabled:opacity-50 cursor-pointer"
+                >
+                  <Check className="h-4 w-4" />
+                  Import {bulkDrafts.filter((d) => d.name.trim()).length} Dishes into Menu
+                </button>
+              </div>
             </div>
           </div>
         </div>
