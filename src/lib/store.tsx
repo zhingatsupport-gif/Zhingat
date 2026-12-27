@@ -279,9 +279,20 @@ interface ZhingatContextValue {
   deleteReview: (reviewId: string) => void;
   deleteComplaint: (complaintId: string) => void;
   deletePayout: (payoutId: string) => void;
+  clearAllRestaurants: () => void;
+  clearAllMenuItems: (restaurantId?: string) => void;
+  clearAllOrders: () => void;
+  clearAllComplaints: () => void;
+  clearAllPartnerTickets: () => void;
+  clearAllReviews: () => void;
+  clearAllCoupons: () => void;
+  clearAllProfileChangeRequests: () => void;
+  clearAllCustomers: () => void;
+  clearAllWalletData: () => void;
   clearAllPayouts: () => void;
   resetTestData: () => void;
   deleteCustomer: (customerId: string) => void;
+  deleteCustomerAndOrders: (identity: { id?: string; email?: string; phone?: string }) => void;
   adjustPayout: (payoutId: string, adjustmentAmount: number, remark: string) => void;
   settlePayout: (payoutId: string) => void;
   updateStoreConfig: (patch: Partial<StoreConfig>) => void;
@@ -1420,7 +1431,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
           ...prev.notifications,
         ],
       }));
-      pushToast('Complaint sent to Zhingat', 'Shared with both Zhingat Admin and the restaurant.', 'alert');
+      pushToast('Complaint sent', 'Your complaint has been shared with Zhingat Support and the restaurant.', 'alert');
     },
     [mutateData, pushToast]
   );
@@ -1684,7 +1695,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
         restaurantId: newRest.id,
       });
 
-      pushToast('Registration Submitted', `${newRest.name} is sent to Admin for verification.`, 'success');
+      pushToast('Waiting for Approval', `${newRest.name} has been submitted and is waiting for approval.`, 'success');
       return newRest;
     },
     [data.storeConfig.defaultCommissionRate, mutateData, pushToast]
@@ -2026,8 +2037,8 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
             id: `notif-${Date.now()}-rej`,
             recipientRole: 'restaurant',
             restaurantId,
-            title: 'Approval Needs Changes',
-            message: `Admin feedback: ${reason}`,
+            title: 'Application Needs Changes',
+            message: `Review note: ${reason}`,
             isRead: false,
             createdAt: new Date().toISOString(),
           },
@@ -2043,7 +2054,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
     (restaurantId: string, reason: string) => {
       const rest = data.restaurants.find((r) => r.id === restaurantId);
       if (!rest) return;
-      const cleanReason = reason.trim() || 'Suspended by Master Admin pending review.';
+      const cleanReason = reason.trim() || 'Account suspended pending verification.';
       const nowIso = new Date().toISOString();
       mutateData((prev) => ({
         ...prev,
@@ -2063,7 +2074,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
             id: `notif-${Date.now()}-susp`,
             recipientRole: 'restaurant',
             restaurantId,
-            title: 'Account Suspended by Master Admin',
+            title: 'Account Suspended',
             message: `Reason: ${cleanReason}`,
             isRead: false,
             createdAt: nowIso,
@@ -2080,7 +2091,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
     (restaurantId: string, reason: string) => {
       const rest = data.restaurants.find((r) => r.id === restaurantId);
       if (!rest) return;
-      const cleanReason = reason.trim() || 'Suspended by Master Admin pending review.';
+      const cleanReason = reason.trim() || 'Account suspended pending verification.';
       const nowIso = new Date().toISOString();
       mutateData((prev) => ({
         ...prev,
@@ -2182,7 +2193,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
           ...prev.notifications,
         ],
       }));
-      pushToast('Support request sent', `Ticket ${ticket.ticketNumber} sent to Zhingat Admin.`, 'success');
+      pushToast('Support request sent', `Ticket ${ticket.ticketNumber} sent to Zhingat Support.`, 'success');
       return ticket;
     },
     [data.restaurants, mutateData, pushToast]
@@ -2312,7 +2323,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
       }));
       pushToast(
         'Change request sent!',
-        `${request.requestNumber} sent to Master Admin. Details will update once approved.`,
+        `${request.requestNumber} submitted. Waiting for approval — details will update once verified.`,
         'success'
       );
       return { ok: true, request };
@@ -2325,7 +2336,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
       const req = (data.profileChangeRequests || []).find((q) => q.id === requestId);
       if (!req) return;
       const nowIso = new Date().toISOString();
-      const cleanNote = (adminNote || '').trim() || 'Verified & approved by Master Admin.';
+      const cleanNote = (adminNote || '').trim() || 'Verified & approved by Zhingat Team.';
 
       mutateData((prev) => ({
         ...prev,
@@ -2375,7 +2386,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
             recipientRole: 'restaurant',
             restaurantId: req.restaurantId,
             title: `Bank/KYC Change Rejected (${req.requestNumber})`,
-            message: `Admin feedback: ${cleanNote}`,
+            message: `Review note: ${cleanNote}`,
             isRead: false,
             createdAt: nowIso,
           },
@@ -2482,7 +2493,88 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       payouts: [],
     }));
-    pushToast('All payouts cleared', 'Platform GMV reset to ₹0.', 'success');
+    pushToast('All payouts cleared', 'Payout ledger reset to ₹0.', 'success');
+  }, [mutateData, pushToast]);
+
+  const clearAllWalletData = useCallback(() => {
+    mutateData((prev) => ({
+      ...prev,
+      orders: [],
+      payouts: [],
+    }));
+    pushToast('Wallet & sales cleared', 'Orders, payouts, Wallet & GMV reset to ₹0.', 'success');
+  }, [mutateData, pushToast]);
+
+  const clearAllOrders = useCallback(() => {
+    mutateData((prev) => ({
+      ...prev,
+      orders: [],
+      payouts: [],
+    }));
+    pushToast('All orders cleared', 'Orders, Wallet & payout totals reset to ₹0.', 'success');
+  }, [mutateData, pushToast]);
+
+  const clearAllRestaurants = useCallback(() => {
+    mutateData((prev) => ({
+      ...prev,
+      restaurants: [],
+      menuItems: [],
+      partnerTickets: [],
+      profileChangeRequests: [],
+    }));
+    pushToast('All restaurants cleared', 'All restaurant listings and their menus removed.', 'success');
+  }, [mutateData, pushToast]);
+
+  const clearAllMenuItems = useCallback(
+    (restaurantId?: string) => {
+      mutateData((prev) => ({
+        ...prev,
+        menuItems: restaurantId
+          ? prev.menuItems.filter((m) => m.restaurantId !== restaurantId)
+          : [],
+      }));
+      pushToast(
+        restaurantId ? 'Restaurant menu cleared' : 'All food items cleared',
+        'Selected menu dishes have been permanently removed.',
+        'success'
+      );
+    },
+    [mutateData, pushToast]
+  );
+
+  const clearAllComplaints = useCallback(() => {
+    mutateData((prev) => ({ ...prev, complaints: [] }));
+    pushToast('All complaints cleared', 'Customer complaint history emptied.', 'success');
+  }, [mutateData, pushToast]);
+
+  const clearAllPartnerTickets = useCallback(() => {
+    mutateData((prev) => ({ ...prev, partnerTickets: [] }));
+    pushToast('All help tickets cleared', 'Partner help & appeal tickets emptied.', 'success');
+  }, [mutateData, pushToast]);
+
+  const clearAllReviews = useCallback(() => {
+    mutateData((prev) => ({ ...prev, reviews: [] }));
+    pushToast('All reviews cleared', 'Customer reviews emptied.', 'success');
+  }, [mutateData, pushToast]);
+
+  const clearAllCoupons = useCallback(() => {
+    mutateData((prev) => ({ ...prev, coupons: [] }));
+    pushToast('All coupons cleared', 'All promo codes removed.', 'success');
+  }, [mutateData, pushToast]);
+
+  const clearAllProfileChangeRequests = useCallback(() => {
+    mutateData((prev) => ({ ...prev, profileChangeRequests: [] }));
+    pushToast('All KYC requests cleared', 'Bank & KYC change request history emptied.', 'success');
+  }, [mutateData, pushToast]);
+
+  const clearAllCustomers = useCallback(() => {
+    mutateData((prev) => ({
+      ...prev,
+      customers: [],
+      orders: [],
+      payouts: [],
+    }));
+    pushToast('All customers cleared', 'Customer directory & linked order rows cleared (GMV ₹0).', 'success');
   }, [mutateData, pushToast]);
 
   const resetTestData = useCallback(() => {
@@ -2490,12 +2582,14 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       orders: [],
       payouts: [],
+      customers: [],
       complaints: [],
       partnerTickets: [],
+      profileChangeRequests: [],
       reviews: [],
       notifications: [],
     }));
-    pushToast('Test data cleared', 'Orders, payouts, GMV (₹0), reviews & complaints cleared.', 'success');
+    pushToast('All data cleared', 'Orders, customers, payouts, Wallet, GMV (₹0), reviews & complaints cleared.', 'success');
   }, [mutateData, pushToast]);
 
   const deleteCustomer = useCallback(
@@ -2504,7 +2598,70 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         customers: prev.customers.filter((c) => c.id !== customerId),
       }));
-      pushToast('Customer deleted', 'Customer record removed from Admin directory.', 'default');
+      pushToast('Customer deleted', 'Customer record removed from directory.', 'default');
+    },
+    [mutateData, pushToast]
+  );
+
+  const deleteCustomerAndOrders = useCallback(
+    (identity: { id?: string; email?: string; phone?: string }) => {
+      const emailNorm = (identity.email || '').trim().toLowerCase();
+      const phoneDigits = (identity.phone || '').replace(/\D/g, '').slice(-10);
+
+      mutateData((prev) => {
+        const matchesIdentity = (email?: string, phone?: string, custId?: string) => {
+          if (emailNorm && emailNorm !== '—') {
+            if ((email || '').trim().toLowerCase() === emailNorm) return true;
+            if ((custId || '').trim().toLowerCase() === emailNorm) return true;
+          }
+          if (phoneDigits.length >= 6) {
+            const p = (phone || '').replace(/\D/g, '').slice(-10);
+            if (p === phoneDigits) return true;
+          }
+          return false;
+        };
+
+        const removedOrders = prev.orders.filter((o) =>
+          matchesIdentity(o.customerEmail, o.customerPhone, o.customerId)
+        );
+        const remainingOrders = prev.orders.filter(
+          (o) => !matchesIdentity(o.customerEmail, o.customerPhone, o.customerId)
+        );
+
+        const nextPayouts = prev.payouts
+          .map((p) => {
+            const hit = removedOrders.filter(
+              (o) => o.restaurantId === p.restaurantId && o.dateKey === p.dateKey && o.status !== 'cancelled'
+            );
+            if (hit.length === 0) return p;
+            const grossMinus = hit.reduce((s, o) => s + o.subtotal, 0);
+            const commMinus = hit.reduce((s, o) => s + o.commissionAmount, 0);
+            const countMinus = hit.length;
+            const nextOrderCount = Math.max(0, p.orderCount - countMinus);
+            const nextGross = Math.max(0, p.grossSales - grossMinus);
+            const nextComm = Math.max(0, p.commissionDeducted - commMinus);
+            const nextNet = Math.max(0, nextGross - nextComm + (p.adjustmentAmount || 0));
+            return {
+              ...p,
+              orderCount: nextOrderCount,
+              grossSales: nextGross,
+              commissionDeducted: nextComm,
+              netPayout: nextNet,
+            };
+          })
+          .filter((p) => p.orderCount > 0 || p.grossSales > 0 || (p.adjustmentAmount || 0) !== 0);
+
+        return {
+          ...prev,
+          customers: prev.customers.filter(
+            (c) => c.id !== identity.id && !matchesIdentity(c.email, c.phone, c.id)
+          ),
+          orders: remainingOrders,
+          payouts: nextPayouts,
+        };
+      });
+
+      pushToast('Customer & orders deleted', 'Removed customer record and linked orders (Wallet/GMV updated).', 'success');
     },
     [mutateData, pushToast]
   );
@@ -2514,7 +2671,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
       const target = data.payouts.find((p) => p.id === payoutId);
       if (!target) return;
       const cleanAdj = Math.round(Number(adjustmentAmount) || 0);
-      const cleanRemark = remark.trim() || (cleanAdj < 0 ? 'Deduction by Zhingat Admin' : 'Adjustment by Zhingat Admin');
+      const cleanRemark = remark.trim() || (cleanAdj < 0 ? 'Deduction by Zhingat Team' : 'Adjustment by Zhingat Team');
       const nowIso = new Date().toISOString();
       const nextNet = Math.max(0, target.grossSales - target.commissionDeducted + cleanAdj);
       const label = cleanAdj < 0 ? `−₹${Math.abs(cleanAdj)}` : cleanAdj > 0 ? `+₹${cleanAdj}` : '₹0';
@@ -2909,9 +3066,20 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
     deleteReview,
     deleteComplaint,
     deletePayout,
+    clearAllRestaurants,
+    clearAllMenuItems,
+    clearAllOrders,
+    clearAllComplaints,
+    clearAllPartnerTickets,
+    clearAllReviews,
+    clearAllCoupons,
+    clearAllProfileChangeRequests,
+    clearAllCustomers,
+    clearAllWalletData,
     clearAllPayouts,
     resetTestData,
     deleteCustomer,
+    deleteCustomerAndOrders,
     adjustPayout,
     settlePayout,
     updateStoreConfig,

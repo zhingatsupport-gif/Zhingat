@@ -2053,7 +2053,7 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
               </p>
             )}
             <p className="rounded-lg bg-[#FFFBEB] px-3 py-2 text-[11px] leading-relaxed text-[#92400E]">
-              Complaints go directly to <strong>{storeConfig.brandName} Support</strong> and are shared with both Admin and the restaurant for quick resolution or refund.
+              Complaints go directly to <strong>{storeConfig.brandName} Support</strong> and are shared with the verification team and the restaurant for quick resolution or refund.
             </p>
             <select
               value={complaintCategory}

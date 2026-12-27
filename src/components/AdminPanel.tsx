@@ -10,6 +10,7 @@ import {
   Clock,
   Copy,
   Database,
+  Download,
   Eye,
   EyeOff,
   ImagePlus,
@@ -40,6 +41,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { downloadCsv } from '../lib/csv';
 import { compressImageFile, getImageStorageLabel } from '../lib/media';
 import { formatDateKey, IMAGES } from '../lib/seed';
 import { buildWhatsappUrl, useZhingat } from '../lib/store';
@@ -152,9 +154,20 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
     rejectProfileChangeRequest,
     deleteProfileChangeRequest,
     deletePayout,
+    clearAllRestaurants,
+    clearAllMenuItems,
+    clearAllOrders,
+    clearAllComplaints,
+    clearAllPartnerTickets,
+    clearAllReviews,
+    clearAllCoupons,
+    clearAllProfileChangeRequests,
+    clearAllCustomers,
+    clearAllWalletData,
     clearAllPayouts,
     resetTestData,
     deleteCustomer,
+    deleteCustomerAndOrders,
     adjustPayout,
     settlePayout,
     updateStoreConfig,
@@ -2152,13 +2165,52 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
             {/* Bank & KYC Change Requests from already-approved restaurants */}
             {(profileChangeRequests || []).length > 0 && (
               <div className="space-y-4">
-                <div>
-                  <h2 className="font-display text-xl font-semibold">
-                    Bank &amp; KYC change requests ({totals.pendingBankRequests} pending)
-                  </h2>
-                  <p className="text-xs text-[#6B655E]">
-                    Approved restaurants cannot edit Bank/KYC fields directly. Approve here to apply their requested changes.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl font-semibold">
+                      Bank &amp; KYC change requests ({totals.pendingBankRequests} pending)
+                    </h2>
+                    <p className="text-xs text-[#6B655E]">
+                      Approved restaurants cannot edit Bank/KYC fields directly. Approve here to apply their requested changes.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadCsv(
+                          `zhingat-kyc-requests-${formatDateKey(0)}`,
+                          ['Request No', 'Date', 'Restaurant', 'Owner', 'Phone', 'Status', 'Reason', 'Admin Note'],
+                          (profileChangeRequests || []).map((q) => [
+                            q.requestNumber,
+                            new Date(q.createdAt).toLocaleString('en-IN'),
+                            q.restaurantName,
+                            q.ownerName,
+                            q.ownerPhone,
+                            q.status,
+                            q.reason,
+                            q.adminNote || '',
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({
+                          title: 'Clear all Bank/KYC requests?',
+                          message: `Permanently delete all ${profileChangeRequests.length} change request(s).`,
+                          onConfirm: () => clearAllProfileChangeRequests(),
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Clear All
+                    </button>
+                  </div>
                 </div>
                 <div className="space-y-4">
                   {(profileChangeRequests || []).map((q) => (
@@ -2254,10 +2306,33 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
             )}
 
             <div className="space-y-4">
-              <h2 className="font-display text-xl font-semibold">Pending restaurant approvals</h2>
-              <p className="text-xs text-[#6B655E]">
-                Click any restaurant or &quot;Inspect Store &amp; Menu&quot; to check every uploaded dish before approving it to go live.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-xl font-semibold">Pending restaurant approvals ({pendingRestaurants.length})</h2>
+                  <p className="text-xs text-[#6B655E]">
+                    Click any restaurant or &quot;Inspect Store &amp; Menu&quot; to check every uploaded dish before approving it to go live.
+                  </p>
+                </div>
+                {pendingRestaurants.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsv(
+                        `zhingat-pending-approvals-${formatDateKey(0)}`,
+                        ['Restaurant', 'Owner', 'Email', 'Phone', 'City', 'Address', 'FSSAI', 'PAN', 'GSTIN', 'Bank Name', 'Account No', 'IFSC'],
+                        pendingRestaurants.map((r) => [
+                          r.name, r.ownerName, r.ownerEmail, r.ownerPhone, r.city, r.address,
+                          r.fssaiLicense, r.panNumber || '', r.gstNumber || '',
+                          r.bankName || '', r.bankAccountNumber || '', r.bankIfsc || '',
+                        ])
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Download CSV
+                  </button>
+                )}
+              </div>
               {pendingRestaurants.length === 0 ? (
                 <div className="rounded-2xl border border-[#E6E2DC] bg-white p-12 text-center">
                   <CheckCircle2 className="mx-auto h-8 w-8 text-[#15803D]" />
@@ -2331,7 +2406,53 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
 
         {/* RESTAURANTS TAB (Click any restaurant to inspect its menu & items!) */}
         {!inspectedRestaurant && tab === 'restaurants' && (
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E2DC] bg-white">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold">Restaurants ({restaurants.length})</h2>
+                <p className="text-xs text-[#6B655E]">Full partner directory with credentials, KYC, bank details, status, export &amp; delete.</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {restaurants.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadCsv(
+                          `zhingat-restaurants-${formatDateKey(0)}`,
+                          ['Name', 'Status', 'Owner', 'Email', 'Phone', 'City', 'Address', 'FSSAI', 'PAN', 'GSTIN', 'Aadhaar', 'Bank Holder', 'Bank Name', 'Account No', 'IFSC', 'UPI', 'Commission %', 'Rating', 'Dishes', 'Suspension Reason'],
+                          restaurants.map((r) => [
+                            r.name, r.status, r.ownerName, r.ownerEmail, r.ownerPhone, r.city, r.address,
+                            r.fssaiLicense, r.panNumber || '', r.gstNumber || '', r.aadhaarNumber || '',
+                            r.bankAccountHolder || '', r.bankName || '', r.bankAccountNumber || '', r.bankIfsc || '',
+                            r.upiId || '', r.commissionRate, r.rating,
+                            menuItems.filter((m) => m.restaurantId === r.id).length,
+                            r.suspensionReason || '',
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({
+                          title: 'Clear all restaurants & menus?',
+                          message: `This will permanently delete all ${restaurants.length} restaurant(s), their dishes, tickets, and KYC requests.`,
+                          onConfirm: () => clearAllRestaurants(),
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Clear All
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="overflow-x-auto rounded-2xl border border-[#E6E2DC] bg-white">
             <table className="w-full min-w-[780px] text-left text-xs">
               <thead className="border-b border-[#E6E2DC] bg-[#FAF9F7] font-semibold text-[#6B655E]">
                 <tr>
@@ -2420,6 +2541,7 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                 })}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -2443,6 +2565,46 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                     </option>
                   ))}
                 </select>
+                {filteredFoodItems.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadCsv(
+                          `zhingat-food-items-${formatDateKey(0)}`,
+                          ['Dish Name', 'Restaurant', 'Category', 'Price', 'Veg', 'Available', 'Bestseller', 'Prep Mins', 'Description'],
+                          filteredFoodItems.map((d) => [
+                            d.name,
+                            restaurants.find((r) => r.id === d.restaurantId)?.name || '',
+                            d.category,
+                            d.price,
+                            d.isVeg ? 'Veg' : 'Non-Veg',
+                            d.isAvailable ? 'Yes' : 'Hidden',
+                            d.isBestseller ? 'Yes' : 'No',
+                            d.prepTimeMins,
+                            d.description,
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-2 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({
+                          title: foodRestFilter === 'all' ? 'Clear all food items?' : 'Clear dishes for selected restaurant?',
+                          message: `Permanently delete ${filteredFoodItems.length} dish(es).`,
+                          onConfirm: () => clearAllMenuItems(foodRestFilter === 'all' ? undefined : foodRestFilter),
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Clear All
+                    </button>
+                  </>
+                )}
                 {restaurants.length > 0 && (
                   <button
                     onClick={() => openAddDish(foodRestFilter !== 'all' ? foodRestFilter : restaurants[0].id)}
@@ -2511,11 +2673,64 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
         {/* ORDERS TAB (Full Admin Control + Rapido Rider Assign + Delete) */}
         {!inspectedRestaurant && tab === 'orders' && (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold">Orders &amp; Rider Dispatch ({orders.length})</h2>
-              <p className="text-xs text-[#6B655E]">
-                Restaurants only see Accept Order &amp; Order Ready. Assign Rapido rider &amp; update delivery steps here.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold">Orders &amp; Rider Dispatch ({orders.length})</h2>
+                <p className="text-xs text-[#6B655E]">
+                  Restaurants only see Accept Order &amp; Order Ready. Assign Rapido rider &amp; update delivery steps here.
+                </p>
+              </div>
+              {orders.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsv(
+                        `zhingat-orders-${formatDateKey(0)}`,
+                        ['Order No', 'Date', 'Customer', 'Phone', 'Email', 'Address', 'Restaurant', 'Ordered Items', 'Payment', 'Status', 'Subtotal', 'Delivery Fee', 'Packaging', 'Tax', 'Discount', 'Coupon', 'Total', 'Commission', 'Restaurant Payout', 'Rider'],
+                        orders.map((o) => [
+                          o.orderNumber,
+                          o.dateKey,
+                          o.customerName,
+                          o.customerPhone,
+                          o.customerEmail || '',
+                          o.deliveryAddress,
+                          o.restaurantName,
+                          o.items.map((it) => `${it.quantity}x ${it.name}`).join(' | '),
+                          o.paymentMethod,
+                          o.status,
+                          o.subtotal,
+                          o.deliveryFee,
+                          o.packagingFee || 0,
+                          o.taxAmount,
+                          o.discountAmount,
+                          o.couponCode || '',
+                          o.totalAmount,
+                          o.commissionAmount,
+                          o.restaurantPayout,
+                          o.rider ? `${o.rider.name} (${o.rider.phone})` : 'Unassigned',
+                        ])
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Download CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmDelete({
+                        title: 'Clear all orders & reset Wallet/GMV to ₹0?',
+                        message: `Permanently delete all ${orders.length} order(s) and their payout entries.`,
+                        onConfirm: () => clearAllOrders(),
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Clear All
+                  </button>
+                </div>
+              )}
             </div>
             <div className="overflow-x-auto rounded-2xl border border-[#E6E2DC] bg-white">
               <table className="w-full min-w-[960px] text-left text-xs tabular-nums">
@@ -2706,9 +2921,45 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
 
             {complaintSubTab === 'partner' ? (
               <div className="space-y-4">
-                <h2 className="font-display text-xl font-semibold">
-                  Partner Help &amp; Suspension Appeals ({partnerTickets.length})
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="font-display text-xl font-semibold">
+                    Partner Help &amp; Suspension Appeals ({partnerTickets.length})
+                  </h2>
+                  {partnerTickets.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadCsv(
+                            `zhingat-partner-tickets-${formatDateKey(0)}`,
+                            ['Ticket No', 'Date', 'Restaurant', 'Owner', 'Phone', 'Category', 'Subject', 'Message', 'Status', 'Reply'],
+                            partnerTickets.map((t) => [
+                              t.ticketNumber, new Date(t.createdAt).toLocaleString('en-IN'),
+                              t.restaurantName, t.ownerName, t.ownerPhone, t.category,
+                              t.subject, t.message, t.status, t.adminReply || '',
+                            ])
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Download CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmDelete({
+                            title: 'Clear all help tickets?',
+                            message: `Permanently delete all ${partnerTickets.length} partner help/appeal ticket(s).`,
+                            onConfirm: () => clearAllPartnerTickets(),
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Clear All
+                      </button>
+                    </div>
+                  )}
+                </div>
                 {partnerTickets.length === 0 ? (
                   <div className="rounded-2xl border border-[#E6E2DC] bg-white p-12 text-center text-sm text-[#6B655E]">
                     No restaurant support tickets or suspension appeals yet.
@@ -2844,7 +3095,44 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
               </div>
             ) : (
               <>
-                <h2 className="font-display text-xl font-semibold">Customer complaints ({complaints.length})</h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="font-display text-xl font-semibold">Customer complaints ({complaints.length})</h2>
+                  {complaints.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadCsv(
+                            `zhingat-complaints-${formatDateKey(0)}`,
+                            ['Date', 'Order No', 'Restaurant', 'Customer', 'Phone', 'Category', 'Description', 'Status', 'Refund Amount', 'Refund Reason', 'Resolution Note'],
+                            complaints.map((c) => [
+                              new Date(c.createdAt).toLocaleString('en-IN'),
+                              c.orderNumber || '', c.restaurantName || '', c.customerName, c.customerPhone,
+                              c.category, c.description, c.status,
+                              c.refundAmount || 0, c.refundReason || '', c.resolutionNote || '',
+                            ])
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Download CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmDelete({
+                            title: 'Clear all customer complaints?',
+                            message: `Permanently delete all ${complaints.length} complaint record(s).`,
+                            onConfirm: () => clearAllComplaints(),
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Clear All
+                      </button>
+                    </div>
+                  )}
+                </div>
                 {complaints.length === 0 ? (
                   <div className="rounded-2xl border border-[#E6E2DC] bg-white p-12 text-center text-sm text-[#6B655E]">
                     No complaints on file.
@@ -2984,7 +3272,43 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
         {/* REVIEWS TAB (with Delete) */}
         {!inspectedRestaurant && tab === 'reviews' && (
           <div className="space-y-4">
-            <h2 className="font-display text-xl font-semibold">All customer reviews ({reviews.length})</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-xl font-semibold">All customer reviews ({reviews.length})</h2>
+              {reviews.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsv(
+                        `zhingat-reviews-${formatDateKey(0)}`,
+                        ['Date', 'Restaurant', 'Order No', 'Customer', 'Rating', 'Comment', 'Restaurant Reply'],
+                        reviews.map((rv) => [
+                          new Date(rv.createdAt).toLocaleString('en-IN'),
+                          rv.restaurantName, rv.orderNumber, rv.customerName,
+                          rv.rating, rv.comment, rv.restaurantReply || '',
+                        ])
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Download CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmDelete({
+                        title: 'Clear all reviews?',
+                        message: `Permanently delete all ${reviews.length} customer review(s).`,
+                        onConfirm: () => clearAllReviews(),
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Clear All
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="grid gap-4 md:grid-cols-2">
               {reviews.map((rev) => (
                 <div key={rev.id} className="rounded-2xl border border-[#E6E2DC] bg-white p-5 space-y-2">
@@ -3093,6 +3417,39 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                   onChange={(e) => setWalletToDate(e.target.value)}
                   className="rounded-lg border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-xs font-mono"
                 />
+                {walletDailyRows.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadCsv(
+                          `zhingat-wallet-sales-${formatDateKey(0)}`,
+                          ['Date', 'Orders', 'Gross Sales', 'Commission', 'Adjustments', 'Net Restaurant Payout', 'Pending Payout'],
+                          walletDailyRows.map((r) => [
+                            r.dateKey, r.orderCount, r.grossSales, r.commission,
+                            r.adjustments, r.netRestaurantPayout, r.pendingPayout,
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({
+                          title: 'Clear Wallet, orders & reset sales to ₹0?',
+                          message: 'This removes all orders and payout records so Wallet, Sales, Commission, and GMV all reset to ₹0. Restaurants and menus remain safe.',
+                          onConfirm: () => clearAllWalletData(),
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Clear Wallet (₹0)
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -3248,6 +3605,29 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                     Clear
                   </button>
                 )}
+                {filteredPayouts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsv(
+                        `zhingat-payouts-${formatDateKey(0)}`,
+                        ['Date', 'Restaurant', 'Orders', 'Gross Sales', 'Commission', 'Adjustment', 'Remark', 'Net Payout', 'Status', 'UTR', 'Bank Name', 'Account No', 'IFSC'],
+                        filteredPayouts.map((p) => {
+                          const rest = restaurants.find((r) => r.id === p.restaurantId);
+                          return [
+                            p.dateKey, p.restaurantName, p.orderCount, p.grossSales,
+                            p.commissionDeducted, p.adjustmentAmount || 0, p.adjustmentRemark || '',
+                            p.netPayout, p.status, p.utrReference || '',
+                            rest?.bankName || '', rest?.bankAccountNumber || '', rest?.bankIfsc || '',
+                          ];
+                        })
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Download CSV
+                  </button>
+                )}
                 {payouts.length > 0 && (
                   <button
                     type="button"
@@ -3380,13 +3760,49 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                   Full details of every customer who signed in or placed an order — name, mobile number, email, delivery addresses, spend, and device lock ID.
                 </p>
               </div>
-              <input
-                type="search"
-                value={customerSearch}
-                onChange={(e) => setCustomerSearch(e.target.value)}
-                placeholder="Search name, phone, email, address..."
-                className="w-full max-w-xs rounded-lg border border-[#E6E2DC] bg-white px-3 py-2 text-xs"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="search"
+                  value={customerSearch}
+                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  placeholder="Search name, phone, email, address..."
+                  className="w-56 rounded-lg border border-[#E6E2DC] bg-white px-3 py-2 text-xs"
+                />
+                {allCustomerRows.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadCsv(
+                          `zhingat-customers-${formatDateKey(0)}`,
+                          ['Name', 'Phone', 'Email', 'Addresses', 'Orders', 'Total Spent', 'Device ID', 'Last Active'],
+                          allCustomerRows.map((cu) => [
+                            cu.name, cu.phone, cu.email, cu.addresses.join(' | '),
+                            cu.totalOrders, cu.totalSpent, cu.deviceId,
+                            cu.lastSeenAt ? cu.lastSeenAt.slice(0, 10) : '',
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-2 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({
+                          title: 'Clear all customers & linked orders?',
+                          message: `Removes all ${allCustomerRows.length} customer record(s) along with linked orders & payout entries (Wallet/GMV resets to ₹0).`,
+                          onConfirm: () => clearAllCustomers(),
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Clear All
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             <div className="overflow-x-auto rounded-2xl border border-[#E6E2DC] bg-white">
@@ -3459,23 +3875,24 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                           {cu.lastSeenAt ? cu.lastSeenAt.slice(0, 10) : '—'}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {cu.canDelete ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setConfirmDelete({
-                                  title: `Delete customer ${cu.name}?`,
-                                  message: 'Removes this customer from the directory. Past order records remain intact.',
-                                  onConfirm: () => deleteCustomer(cu.id),
-                                })
-                              }
-                              className="inline-flex items-center gap-1 rounded-md border border-[#D92B3A]/30 px-2.5 py-1 text-[11px] font-semibold text-[#D92B3A] cursor-pointer"
-                            >
-                              <Trash2 className="h-3 w-3" /> Delete
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-[#847D73]">From order</span>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDelete({
+                                title: `Delete customer ${cu.name}?`,
+                                message: cu.canDelete
+                                  ? 'Removes this customer record and any linked orders (Wallet & GMV will recalculate).'
+                                  : 'This customer row comes from an order. Deleting it will permanently remove the linked order(s) and update Wallet/GMV.',
+                                onConfirm: () =>
+                                  cu.canDelete
+                                    ? deleteCustomerAndOrders({ id: cu.id, email: cu.email, phone: cu.phone })
+                                    : deleteCustomerAndOrders({ email: cu.email, phone: cu.phone }),
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-[#D92B3A]/30 px-2.5 py-1 text-[11px] font-semibold text-[#D92B3A] hover:bg-[#FEF2F2] cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
                         </td>
                       </tr>
                     ))
@@ -3633,7 +4050,45 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
             </form>
 
             <div className="space-y-3 lg:col-span-7">
-              <h2 className="font-display text-lg font-bold">All Coupons ({coupons.length})</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold">All Coupons ({coupons.length})</h2>
+                {coupons.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadCsv(
+                          `zhingat-coupons-${formatDateKey(0)}`,
+                          ['Code', 'Description', 'Type', 'Value', 'Min Order', 'Max Discount', 'Active', 'One-Time Lock', 'First Order Only', 'Locks Count'],
+                          coupons.map((c) => [
+                            c.code, c.label, c.discountType, c.value, c.minOrder, c.maxDiscount,
+                            c.isActive ? 'Yes' : 'No',
+                            (c.singleUsePerUser ?? true) ? 'Yes' : 'No',
+                            c.firstOrderOnly ? 'Yes' : 'No',
+                            c.usedByKeys?.length || 0,
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({
+                          title: 'Clear all coupons?',
+                          message: `Permanently delete all ${coupons.length} coupon code(s).`,
+                          onConfirm: () => clearAllCoupons(),
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/35 bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Clear All
+                    </button>
+                  </div>
+                )}
+              </div>
               {coupons.length === 0 ? (
                 <div className="rounded-2xl border border-[#E6E2DC] bg-white p-10 text-center text-sm text-[#6B655E]">
                   No coupons created yet.
@@ -4196,25 +4651,25 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#D92B3A]/25 bg-[#FEF2F2] p-5">
               <div>
                 <h2 className="font-display text-base font-bold text-[#991B1B]">
-                  Clear Test Orders &amp; Reset Platform GMV (₹{totals.gmv.toLocaleString('en-IN')})
+                  Clear All Test Data &amp; Reset Wallet/GMV (₹{totals.gmv.toLocaleString('en-IN')})
                 </h2>
                 <p className="mt-0.5 text-xs text-[#7F1D1D]">
-                  Removes test orders, payout records (resets GMV to ₹0), reviews, complaints, tickets, and notifications. Restaurants, menus, coupons &amp; settings stay safe.
+                  Removes all orders, customers, payout records (resets Wallet &amp; GMV to ₹0), KYC change requests, reviews, complaints, tickets, and notifications. Restaurants, menus, coupons &amp; settings stay safe.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() =>
                   setConfirmDelete({
-                    title: 'Reset all test data & set GMV to ₹0?',
+                    title: 'Clear all test data & reset Wallet/GMV to ₹0?',
                     message:
-                      'This permanently removes all current orders, payout records, reviews, complaints, support tickets, and notifications. Restaurants, menus, coupons, and Store Editor settings will NOT be deleted.',
+                      'This permanently removes all orders, customers, payout records, KYC requests, reviews, complaints, support tickets, and notifications. Restaurants, menus, coupons, and Store Editor settings will NOT be deleted.',
                     onConfirm: () => resetTestData(),
                   })
                 }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#D92B3A] px-4 py-2 text-xs font-bold text-white hover:bg-[#B91E2C] cursor-pointer shrink-0"
               >
-                <Trash2 className="h-3.5 w-3.5" /> Reset GMV &amp; Test Data
+                <Trash2 className="h-3.5 w-3.5" /> Clear All Data &amp; Reset ₹0
               </button>
             </div>
 
@@ -4486,10 +4941,29 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
         {/* ANALYTICS TAB */}
         {!inspectedRestaurant && tab === 'overview' && (
           <div className="rounded-2xl border border-[#E6E2DC] bg-white p-6">
-            <h2 className="font-display text-xl font-semibold">Platform GMV & commission by date</h2>
-            <p className="mt-1 text-xs text-[#6B655E]">
-              Total commission earned: ₹{totals.commission.toLocaleString('en-IN')}
-            </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold">Platform GMV &amp; commission by date</h2>
+                <p className="mt-1 text-xs text-[#6B655E]">
+                  Total commission earned: ₹{totals.commission.toLocaleString('en-IN')}
+                </p>
+              </div>
+              {dailyChartData.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      `zhingat-analytics-${formatDateKey(0)}`,
+                      ['Date', 'GMV', 'Commission'],
+                      dailyChartData.map((row) => [row.date, row.GMV, row.Commission])
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3 py-1.5 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download CSV
+                </button>
+              )}
+            </div>
             <div className="mt-5 h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={dailyChartData}>

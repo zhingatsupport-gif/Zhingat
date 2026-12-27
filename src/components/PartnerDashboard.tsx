@@ -1060,7 +1060,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
             </div>
             <div>
               <p className="font-mono text-xs font-semibold text-[#D92B3A]">03</p>
-              <h3 className="mt-1 font-display text-sm font-bold text-[#141210]">Admin check &amp; go live</h3>
+              <h3 className="mt-1 font-display text-sm font-bold text-[#141210]">Verification &amp; go live</h3>
               <p className="mt-1 text-xs leading-relaxed text-[#6B655E]">
                 After verification, your shop goes live and you receive loud real-time order alerts.
               </p>
@@ -1149,7 +1149,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                 <div>
                   <h2 className="font-display text-2xl font-bold">Register your restaurant</h2>
                   <p className="mt-1 text-xs text-[#6B655E]">
-                    Once submitted, Admin verifies your shop details and menu before going live.
+                    Once submitted, your shop status stays &quot;Waiting for Approval&quot; until our team verifies your details.
                   </p>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -1430,7 +1430,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   </div>
                 )}
                 <button type="submit" className="w-full rounded-lg bg-[#D92B3A] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#B91E2C] cursor-pointer">
-                  Submit for Admin Approval
+                  Submit for Approval
                 </button>
               </form>
             )}
@@ -1786,11 +1786,11 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                     </p>
                     <div className="rounded-xl border border-[#D92B3A]/25 bg-white px-4 py-3 text-sm text-[#141210]">
                       <p className="text-[11px] font-bold uppercase tracking-wide text-[#D92B3A]">
-                        Reason from {storeConfig.brandName} Admin
+                        Reason from {storeConfig.brandName} Support
                       </p>
                       <p className="mt-1 font-medium leading-relaxed">
                         {partnerRestaurant.suspensionReason ||
-                          'Your account was suspended by Master Admin. Please raise a help ticket or contact support below to get the exact details.'}
+                          'Your account is currently suspended pending review. Please raise a help ticket or contact support below to get the exact details.'}
                       </p>
                       {partnerRestaurant.suspendedAt && (
                         <p className="mt-1.5 text-[11px] text-[#6B655E]">
@@ -1863,12 +1863,12 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   <div>
                     <h2 className="font-display text-base font-semibold">
                       {partnerRestaurant.status === 'pending'
-                        ? 'Waiting for Admin approval'
+                        ? 'Waiting for Approval'
                         : 'Account status: ' + partnerRestaurant.status}
                     </h2>
                     <p className="mt-1 text-xs text-[#6B655E]">
                       {partnerRestaurant.rejectionReason ||
-                        'Your restaurant is hidden from customers until Master Admin approves your registration.'}
+                        'Your restaurant registration has been received and is waiting for approval. Once verified, your shop will go live automatically.'}
                     </p>
                   </div>
                 </div>
@@ -3276,10 +3276,10 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   </p>
                   <p className="text-xs text-[#6B655E] line-clamp-2">
                     {partnerRestaurant.status === 'suspended'
-                      ? partnerRestaurant.suspensionReason || 'Suspended by Master Admin — submit an appeal below.'
+                      ? partnerRestaurant.suspensionReason || 'Account suspended — submit an appeal below.'
                       : partnerRestaurant.status === 'approved'
                       ? 'Your kitchen is approved and visible to customers when Online.'
-                      : partnerRestaurant.rejectionReason || 'Verification in progress by Master Admin.'}
+                      : partnerRestaurant.rejectionReason || 'Waiting for approval — verification in progress.'}
                   </p>
                 </div>
               </div>
@@ -3309,7 +3309,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                       Raise Help Ticket or Suspension Appeal
                     </h2>
                     <p className="mt-1 text-xs text-[#6B655E]">
-                      Messages go directly to {storeConfig.brandName} Master Admin. You will see their reply right here.
+                      Messages go directly to {storeConfig.brandName} Support. You will see their reply right here.
                     </p>
                   </div>
 
@@ -3360,7 +3360,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#D92B3A] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#B91E2C] cursor-pointer"
                   >
                     <Send className="h-4 w-4" />
-                    Send to {storeConfig.brandName} Admin
+                    Send to {storeConfig.brandName} Support
                   </button>
                 </form>
 
@@ -3413,7 +3413,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                       {[
                         {
                           q: 'Why was my restaurant ID suspended & how do I reactivate it?',
-                          a: 'The exact reason set by Master Admin appears in the red banner at the top of your dashboard. Fix the issue (e.g. packaging, hygiene, or KYC documents), then submit a "Suspension appeal" ticket here or call support. Once verified, Admin will reactivate your ID.',
+                          a: 'The exact reason appears in the red banner at the top of your dashboard. Fix the issue (e.g. packaging, hygiene, or KYC documents), then submit a "Suspension appeal" ticket here or call support. Once verified, your ID will be reactivated.',
                         },
                         {
                           q: 'How does the order preparation timer work?',
@@ -3421,15 +3421,15 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                         },
                         {
                           q: 'Who assigns the delivery rider?',
-                          a: `${storeConfig.brandName} Master Admin assigns the Rapido delivery rider. Until assigned, both you and the customer see "Assigning soon". Once assigned, the rider's name and phone number appear automatically.`,
+                          a: `${storeConfig.brandName} Dispatch assigns the Rapido delivery rider. Until assigned, both you and the customer see "Assigning soon". Once assigned, the rider's name and phone number appear automatically.`,
                         },
                         {
                           q: 'Why was an amount deducted from my payout?',
-                          a: 'If a customer raises a verified complaint (missing item, wrong order, food quality) and Admin issues a refund, that amount is automatically deducted from your payout with a clear reason visible under both Complaints and Sales & Payouts.',
+                          a: 'If a customer raises a verified complaint (missing item, wrong order, food quality) and a refund is issued, that amount is automatically deducted from your payout with a clear reason visible under both Complaints and Sales & Payouts.',
                         },
                         {
                           q: 'What if I forget my partner login password?',
-                          a: `Contact ${storeConfig.brandName} Support from your registered phone number. After verification, Master Admin can view or reset your login password immediately.`,
+                          a: `Contact ${storeConfig.brandName} Support from your registered phone number. After verification, our team can reset or confirm your login details immediately.`,
                         },
                       ].map((faq, idx) => (
                         <div key={faq.q} className="py-2.5">
@@ -3491,7 +3491,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                       <p className="text-sm text-[#141210] whitespace-pre-wrap">{t.message}</p>
                       {t.adminReply && (
                         <div className="rounded-xl border border-[#15803D]/25 bg-[#F0FDF4] px-4 py-3 text-xs space-y-0.5">
-                          <p className="font-bold text-[#15803D]">Reply from {storeConfig.brandName} Admin:</p>
+                          <p className="font-bold text-[#15803D]">Reply from {storeConfig.brandName} Support:</p>
                           <p className="text-[#141210]">{t.adminReply}</p>
                         </div>
                       )}
@@ -3739,8 +3739,8 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                     </h2>
                     <p className="text-xs text-[#6B655E]">
                       {isBankKycLocked
-                        ? 'Verified & locked after approval to avoid mismatches. Submit a change request for Master Admin approval to update any field.'
-                        : 'Shared securely with Master Admin to settle your payouts. Not visible to customers.'}
+                        ? 'Verified & locked after approval to avoid mismatches. Submit a change request to update any field.'
+                        : 'Shared securely with Zhingat Support to settle your payouts. Not visible to customers.'}
                     </p>
                   </div>
                   {isBankKycLocked && (
@@ -3766,7 +3766,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                       <ShieldCheck className="h-4 w-4 shrink-0" />
                       Details Locked — Protected from accidental edits
                     </span>
-                    <span className="text-[11px] text-[#15803D]">Admin approval required to update</span>
+                    <span className="text-[11px] text-[#15803D]">Approval required to update</span>
                   </div>
                 )}
 
@@ -3774,7 +3774,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   <div className="rounded-xl border border-[#D97706]/35 bg-[#FFFBEB] p-4 space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-bold text-[#92400E]">
-                        Pending Update Request ({pendingChangeRequest.requestNumber}) — Waiting for Admin Approval
+                        Pending Update Request ({pendingChangeRequest.requestNumber}) — Waiting for Approval
                       </p>
                       <span className="text-[11px] text-[#B45309]">
                         {new Date(pendingChangeRequest.createdAt).toLocaleString('en-IN')}
@@ -3815,8 +3815,8 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                       {restChangeRequests[0].status === 'approved' ? 'APPROVED & UPDATED' : 'REJECTED'}
                     </p>
                     <p>
-                      <strong>{restChangeRequests[0].status === 'approved' ? 'Admin Message:' : 'Rejection Reason:'}</strong>{' '}
-                      {restChangeRequests[0].adminNote || 'Reviewed by Master Admin.'}
+                      <strong>{restChangeRequests[0].status === 'approved' ? 'Approval Message:' : 'Rejection Reason:'}</strong>{' '}
+                      {restChangeRequests[0].adminNote || 'Reviewed by Zhingat Verification Team.'}
                     </p>
                     <a
                       href={buildWhatsappUrl(
@@ -3987,7 +3987,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   Request Bank / KYC Details Change
                 </h3>
                 <p className="text-xs text-[#6B655E]">
-                  Edit only the field(s) you want to update. Your current details stay locked until Master Admin approves.
+                  Edit only the field(s) you want to update. Your current details stay locked until your request is approved.
                 </p>
               </div>
               <button
@@ -4082,7 +4082,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#D92B3A] px-5 py-2 text-xs font-bold text-white hover:bg-[#B91E2C] cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" />
-                Send Request to Admin
+                Submit Change Request
               </button>
             </div>
           </form>
