@@ -36,6 +36,19 @@ export interface RestaurantSchedule {
   lastAutoKey?: string;
 }
 
+export type PartnerMemberRole = 'owner' | 'manager' | 'staff';
+
+export interface PartnerTeamMember {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  password: string;
+  role: Exclude<PartnerMemberRole, 'owner'>;
+  addedBy?: string;
+  createdAt: string;
+}
+
 export interface Restaurant {
   id: string;
   name: string;
@@ -43,9 +56,12 @@ export interface Restaurant {
   ownerEmail: string;
   ownerPhone: string;
   password?: string;
+  teamMembers?: PartnerTeamMember[];
   cuisine: string[];
   address: string;
   city: string;
+  lat?: number;
+  lng?: number;
   fssaiLicense: string;
   fssaiDocUrl?: string;
   fssaiDocName?: string;
@@ -164,6 +180,13 @@ export interface Order {
   status: OrderStatus;
   rider?: RiderInfo;
   riderProgress: number;
+  restaurantLat?: number;
+  restaurantLng?: number;
+  deliveryLat?: number;
+  deliveryLng?: number;
+  riderLat?: number;
+  riderLng?: number;
+  riderLocationUpdatedAt?: string;
   etaMinutes: number;
   prepTimeMins?: number;
   acceptedAt?: string;
@@ -306,6 +329,8 @@ export interface SavedAddress {
   area: string;
   city: string;
   pincode: string;
+  lat?: number;
+  lng?: number;
 }
 
 export interface Coupon {
@@ -395,4 +420,6 @@ export interface AuthSession {
   email: string;
   phone?: string;
   restaurantId?: string;
+  partnerRole?: PartnerMemberRole;
+  partnerMemberId?: string;
 }

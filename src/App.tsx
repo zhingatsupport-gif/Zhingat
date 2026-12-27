@@ -2,16 +2,18 @@ import React, { useEffect, useState } from 'react';
 import { AdminPanel } from './components/AdminPanel';
 import { CustomerApp } from './components/CustomerApp';
 import { PartnerDashboard } from './components/PartnerDashboard';
+import { RiderPage } from './components/RiderPage';
 import { ToastShelf } from './components/ToastShelf';
 import { ZhingatProvider } from './lib/store';
 
-type AppRoute = '/' | '/partner' | '/admin';
+type AppRoute = '/' | '/partner' | '/admin' | '/rider';
 
 function resolveRoute(): AppRoute {
   const path = window.location.pathname.toLowerCase();
   const hash = window.location.hash.toLowerCase();
   if (path.startsWith('/admin') || hash === '#/admin') return '/admin';
   if (path.startsWith('/partner') || hash === '#/partner') return '/partner';
+  if (path.startsWith('/rider') || hash === '#/rider') return '/rider';
   return '/';
 }
 
@@ -50,6 +52,10 @@ function ZhingatRouter() {
 
   if (route === '/partner') {
     return <PartnerDashboard onBackToStorefront={() => navigate('/')} />;
+  }
+
+  if (route === '/rider') {
+    return <RiderPage onBackToStorefront={() => navigate('/')} />;
   }
 
   return (

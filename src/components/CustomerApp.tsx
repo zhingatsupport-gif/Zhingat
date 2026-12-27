@@ -34,8 +34,10 @@ import type {
   PaymentMethod,
   Restaurant,
 } from '../types/zhingat';
+import { hasValidCoords } from '../lib/geo';
 import { FoodImage } from './FoodImage';
 import { LiveDeliveryMap } from './LiveDeliveryMap';
+import { LocationPickerMap } from './LocationPickerMap';
 import { VegMark } from './VegMark';
 
 type CustomerView = 'explore' | 'restaurant' | 'orders' | 'account';
@@ -418,6 +420,8 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
   const [newAddrArea, setNewAddrArea] = useState('');
   const [newAddrCity, setNewAddrCity] = useState('Mumbai');
   const [newAddrPin, setNewAddrPin] = useState('');
+  const [newAddrLat, setNewAddrLat] = useState<number | undefined>(undefined);
+  const [newAddrLng, setNewAddrLng] = useState<number | undefined>(undefined);
 
   // Customer Sign In Form
   const [loginName, setLoginName] = useState('');
@@ -738,6 +742,8 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
       customerName: customerName || session.name,
       customerPhone: customerPhone || session.phone || '',
       deliveryAddress: `${addr.line1}, ${addr.area}, ${addr.city} - ${addr.pincode}`,
+      deliveryLat: addr.lat,
+      deliveryLng: addr.lng,
       paymentMethod,
       couponCode: appliedCoupon?.code,
       discountAmount,
@@ -831,10 +837,14 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
       area: newAddrArea.trim(),
       city: newAddrCity.trim() || 'Mumbai',
       pincode: newAddrPin.trim(),
+      lat: newAddrLat,
+      lng: newAddrLng,
     });
     setNewAddrLine1('');
     setNewAddrArea('');
     setNewAddrPin('');
+    setNewAddrLat(undefined);
+    setNewAddrLng(undefined);
     setShowAddrForm(false);
   };
 
@@ -2072,6 +2082,26 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
                     placeholder="City"
                     className="rounded-lg border border-[#E6E2DC] bg-white px-3 py-2 text-sm"
                   />
+                  <div className="sm:col-span-2">
+                    <LocationPickerMap
+                      lat={newAddrLat}
+                      lng={newAddrLng}
+                      onChange={(coords, detected) => {
+                        setNewAddrLat(coords.lat);
+                        setNewAddrLng(coords.lng);
+                        if (detected) {
+                          if (!newAddrLine1.trim() && detected.line1) setNewAddrLine1(detected.line1);
+                          if (!newAddrArea.trim() && detected.area) setNewAddrArea(detected.area);
+                          if ((!newAddrCity.trim() || newAddrCity === 'Mumbai') && detected.city) setNewAddrCity(detected.city);
+                          if (!newAddrPin.trim() && detected.pincode) setNewAddrPin(detected.pincode);
+                        }
+                      }}
+                      title="Pin Delivery Doorway (Optional but Recommended)"
+                      subtitle="Tap 'Use Current GPS' or drag the pin to help the rider reach your exact doorstep."
+                      pinColor="green"
+                      heightClass="h-52"
+                    />
+                  </div>
                   <button
                     type="submit"
                     className="rounded-lg bg-[#D92B3A] px-4 py-2 text-xs font-semibold text-white sm:col-span-2 cursor-pointer"
@@ -2086,7 +2116,14 @@ export function CustomerApp({ onNavigatePartner, onOpenSecretAdmin }: CustomerAp
                     <div className="flex gap-3">
                       <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#D92B3A]" />
                       <div>
-                        <p className="text-sm font-semibold">{addr.label}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-semibold">{addr.label}</p>
+                          {hasValidCoords(addr.lat, addr.lng) && (
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                              GPS Pin
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-0.5 text-xs text-[#6B655E]">
                           {addr.line1}, {addr.area}, {addr.city} - {addr.pincode}
                         </p>

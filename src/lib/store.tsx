@@ -22,6 +22,7 @@ import {
   upsertCloudEntries,
   type SupabaseSyncStatus,
 } from './supabase';
+import { estimateEtaMinutes, hasValidCoords, haversineKm } from './geo';
 import type {
   AdminCredentials,
   AppNotification,
@@ -37,6 +38,8 @@ import type {
   MenuItem,
   Order,
   OrderStatus,
+  PartnerMemberRole,
+  PartnerTeamMember,
   PartnerTicket,
   PartnerTicketCategory,
   PartnerTicketStatus,
@@ -123,6 +126,8 @@ interface PlaceOrderInput {
   customerName: string;
   customerPhone: string;
   deliveryAddress: string;
+  deliveryLat?: number;
+  deliveryLng?: number;
   paymentMethod: PaymentMethod;
   couponCode?: string;
   discountAmount: number;
@@ -139,6 +144,8 @@ interface RegisterRestaurantInput {
   cuisine: string[];
   address: string;
   city: string;
+  lat?: number;
+  lng?: number;
   fssaiLicense: string;
   fssaiDocUrl?: string;
   fssaiDocName?: string;
@@ -240,6 +247,16 @@ interface ZhingatContextValue {
     patch: Partial<Restaurant>,
     resubmissionNote?: string
   ) => void;
+  addPartnerTeamMember: (
+    restaurantId: string,
+    input: { name: string; phone: string; email?: string; password: string; role: Exclude<PartnerMemberRole, 'owner'>; addedBy?: string }
+  ) => { ok: boolean; error?: string; member?: PartnerTeamMember };
+  updatePartnerTeamMember: (
+    restaurantId: string,
+    memberId: string,
+    patch: Partial<Omit<PartnerTeamMember, 'id' | 'createdAt'>>
+  ) => { ok: boolean; error?: string };
+  deletePartnerTeamMember: (restaurantId: string, memberId: string) => void;
   addMenuItem: (item: Omit<MenuItem, 'id'>) => MenuItem;
   bulkAddMenuItems: (restaurantId: string, items: Omit<MenuItem, 'id' | 'restaurantId'>[]) => number;
   updateMenuItem: (id: string, patch: Partial<MenuItem>) => void;
@@ -253,6 +270,7 @@ interface ZhingatContextValue {
     orderId: string,
     rider: { name: string; phone: string; vehicle?: string } | null
   ) => void;
+  updateOrderRiderLocation: (orderId: string, lat: number, lng: number) => void;
   triggerPrepDelayAlert: (orderId: string) => void;
   replyToReview: (reviewId: string, reply: string) => void;
   updateComplaintStatus: (complaintId: string, status: ComplaintStatus, resolutionNote?: string) => void;
@@ -1175,7 +1193,11 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
         restaurantId: rest.id,
         restaurantName: rest.name,
         restaurantPhone: rest.ownerPhone,
+        restaurantLat: hasValidCoords(rest.lat, rest.lng) ? rest.lat : undefined,
+        restaurantLng: hasValidCoords(rest.lat, rest.lng) ? rest.lng : undefined,
         deliveryAddress: input.deliveryAddress,
+        deliveryLat: hasValidCoords(input.deliveryLat, input.deliveryLng) ? input.deliveryLat : undefined,
+        deliveryLng: hasValidCoords(input.deliveryLat, input.deliveryLng) ? input.deliveryLng : undefined,
         items: cart.map((c) => {
           const addonsTotal = c.selectedAddons.reduce((s, a) => s + a.price, 0);
           return {
@@ -1647,6 +1669,8 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
         cuisine: input.cuisine.length ? input.cuisine : ['Indian'],
         address: input.address.trim(),
         city: input.city.trim(),
+        lat: hasValidCoords(input.lat, input.lng) ? input.lat : undefined,
+        lng: hasValidCoords(input.lat, input.lng) ? input.lng : undefined,
         fssaiLicense: input.fssaiLicense.trim(),
         fssaiDocUrl: input.fssaiDocUrl || undefined,
         fssaiDocName: input.fssaiDocName || undefined,
@@ -2030,6 +2054,48 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [data.orders, mutateData, pushToast]
+  );
+
+  const updateOrderRiderLocation = useCallback(
+    (orderId: string, lat: number, lng: number) => {
+      if (!hasValidCoords(lat, lng)) return;
+      const nowIso = new Date().toISOString();
+      mutateData((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) => {
+          if (o.id !== orderId) return o;
+          let etaMinutes = o.etaMinutes;
+          let riderProgress = o.riderProgress;
+          if (hasValidCoords(o.deliveryLat, o.deliveryLng)) {
+            const remainingKm = haversineKm(
+              { lat, lng },
+              { lat: o.deliveryLat!, lng: o.deliveryLng! }
+            );
+            etaMinutes = estimateEtaMinutes(remainingKm);
+            if (hasValidCoords(o.restaurantLat, o.restaurantLng)) {
+              const totalKm = haversineKm(
+                { lat: o.restaurantLat!, lng: o.restaurantLng! },
+                { lat: o.deliveryLat!, lng: o.deliveryLng! }
+              );
+              if (totalKm > 0.05) {
+                const ratio = (totalKm - remainingKm) / totalKm;
+                riderProgress = Math.max(25, Math.min(98, Math.round(ratio * 100)));
+              }
+            }
+          }
+          return {
+            ...o,
+            riderLat: lat,
+            riderLng: lng,
+            riderLocationUpdatedAt: nowIso,
+            etaMinutes,
+            riderProgress,
+            updatedAt: nowIso,
+          };
+        }),
+      }));
+    },
+    [mutateData]
   );
 
   const triggerPrepDelayAlert = useCallback(
@@ -3052,25 +3118,196 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
     [deviceId, mutateData, pushToast]
   );
 
+  const addPartnerTeamMember = useCallback(
+    (
+      restaurantId: string,
+      input: { name: string; phone: string; email?: string; password: string; role: Exclude<PartnerMemberRole, 'owner'>; addedBy?: string }
+    ): { ok: boolean; error?: string; member?: PartnerTeamMember } => {
+      const cleanName = input.name.trim();
+      const phoneDigits = normalizePhoneDigits(input.phone);
+      const cleanEmail = input.email?.trim().toLowerCase() || undefined;
+      const cleanPass = input.password.trim();
+
+      if (!cleanName) return { ok: false, error: 'Please enter the team member name.' };
+      if (phoneDigits.length < 10) return { ok: false, error: 'Please enter a valid 10-digit mobile number.' };
+      if (cleanPass.length < 4) return { ok: false, error: 'Login PIN / password must be at least 4 characters.' };
+
+      const targetRest = data.restaurants.find((r) => r.id === restaurantId);
+      if (!targetRest) return { ok: false, error: 'Restaurant not found.' };
+
+      const ownerDigits = normalizePhoneDigits(targetRest.ownerPhone || '');
+      if (ownerDigits && ownerDigits === phoneDigits) {
+        return { ok: false, error: 'This mobile number is already registered as the Owner.' };
+      }
+
+      const existing = targetRest.teamMembers || [];
+      if (existing.some((m) => normalizePhoneDigits(m.phone) === phoneDigits)) {
+        return { ok: false, error: 'This mobile number is already added in your team.' };
+      }
+
+      const created: PartnerTeamMember = {
+        id: `tm-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        name: cleanName,
+        phone: input.phone.trim().startsWith('+') ? input.phone.trim() : `+91-${phoneDigits}`,
+        email: cleanEmail,
+        password: cleanPass,
+        role: input.role,
+        addedBy: input.addedBy,
+        createdAt: new Date().toISOString(),
+      };
+
+      mutateData((prev) => ({
+        ...prev,
+        restaurants: prev.restaurants.map((r) =>
+          r.id === restaurantId
+            ? { ...r, teamMembers: [...(r.teamMembers || []), created] }
+            : r
+        ),
+      }));
+
+      pushToast(
+        `${input.role === 'manager' ? 'Manager' : 'Staff'} added`,
+        `${cleanName} can now sign in using ${created.phone}.`,
+        'success'
+      );
+      return { ok: true, member: created };
+    },
+    [data.restaurants, mutateData, pushToast]
+  );
+
+  const updatePartnerTeamMember = useCallback(
+    (
+      restaurantId: string,
+      memberId: string,
+      patch: Partial<Omit<PartnerTeamMember, 'id' | 'createdAt'>>
+    ): { ok: boolean; error?: string } => {
+      const targetRest = data.restaurants.find((r) => r.id === restaurantId);
+      if (!targetRest) return { ok: false, error: 'Restaurant not found.' };
+
+      if (patch.phone !== undefined) {
+        const phoneDigits = normalizePhoneDigits(patch.phone);
+        if (phoneDigits.length < 10) return { ok: false, error: 'Please enter a valid 10-digit mobile number.' };
+        const ownerDigits = normalizePhoneDigits(targetRest.ownerPhone || '');
+        if (ownerDigits && ownerDigits === phoneDigits) {
+          return { ok: false, error: 'This mobile number belongs to the Owner.' };
+        }
+        const dup = (targetRest.teamMembers || []).some(
+          (m) => m.id !== memberId && normalizePhoneDigits(m.phone) === phoneDigits
+        );
+        if (dup) return { ok: false, error: 'Another team member already uses this mobile number.' };
+      }
+
+      if (patch.password !== undefined && patch.password.trim().length < 4) {
+        return { ok: false, error: 'PIN / password must be at least 4 characters.' };
+      }
+
+      mutateData((prev) => ({
+        ...prev,
+        restaurants: prev.restaurants.map((r) => {
+          if (r.id !== restaurantId) return r;
+          return {
+            ...r,
+            teamMembers: (r.teamMembers || []).map((m) =>
+              m.id === memberId
+                ? {
+                    ...m,
+                    ...patch,
+                    name: patch.name !== undefined ? patch.name.trim() : m.name,
+                    phone:
+                      patch.phone !== undefined
+                        ? patch.phone.trim().startsWith('+')
+                          ? patch.phone.trim()
+                          : `+91-${normalizePhoneDigits(patch.phone)}`
+                        : m.phone,
+                    email: patch.email !== undefined ? patch.email.trim().toLowerCase() || undefined : m.email,
+                    password: patch.password !== undefined ? patch.password.trim() : m.password,
+                  }
+                : m
+            ),
+          };
+        }),
+      }));
+
+      pushToast('Team member updated', 'Details and role permissions updated.', 'success');
+      return { ok: true };
+    },
+    [data.restaurants, mutateData, pushToast]
+  );
+
+  const deletePartnerTeamMember = useCallback(
+    (restaurantId: string, memberId: string) => {
+      mutateData((prev) => ({
+        ...prev,
+        restaurants: prev.restaurants.map((r) =>
+          r.id === restaurantId
+            ? { ...r, teamMembers: (r.teamMembers || []).filter((m) => m.id !== memberId) }
+            : r
+        ),
+      }));
+      pushToast('User removed', 'Access revoked immediately.', 'default');
+    },
+    [mutateData, pushToast]
+  );
+
   const loginPartner = useCallback(
-    (email: string, password?: string) => {
-      const cleanEmail = email.trim().toLowerCase();
-      const rest = data.restaurants.find((r) => r.ownerEmail.toLowerCase() === cleanEmail);
-      if (!rest) {
-        return { ok: false, error: 'No restaurant account found for this email.' };
-      }
-      if (rest.password && password && rest.password !== password) {
-        return { ok: false, error: 'Incorrect password for this partner account.' };
-      }
-      setSession({
-        role: 'restaurant',
-        name: rest.ownerName,
-        email: rest.ownerEmail,
-        phone: rest.ownerPhone,
-        restaurantId: rest.id,
+    (identifier: string, password?: string) => {
+      const cleanId = identifier.trim().toLowerCase();
+      const inputDigits = normalizePhoneDigits(identifier);
+      const isPhoneLookup = !cleanId.includes('@') && inputDigits.length >= 10;
+
+      // 1. Check Restaurant Owner login (by email OR mobile number)
+      const ownerRest = data.restaurants.find((r) => {
+        if (cleanId && r.ownerEmail.toLowerCase() === cleanId) return true;
+        if (isPhoneLookup && normalizePhoneDigits(r.ownerPhone || '') === inputDigits) return true;
+        return false;
       });
-      pushToast(`Welcome back, ${rest.name}`, 'Restaurant dashboard ready.', 'success');
-      return { ok: true, restaurant: rest };
+      if (ownerRest) {
+        if (ownerRest.password && password && ownerRest.password !== password) {
+          return { ok: false, error: 'Incorrect password for this Owner account.' };
+        }
+        setSession({
+          role: 'restaurant',
+          name: ownerRest.ownerName,
+          email: ownerRest.ownerEmail,
+          phone: ownerRest.ownerPhone,
+          restaurantId: ownerRest.id,
+          partnerRole: 'owner',
+        });
+        pushToast(`Welcome back, ${ownerRest.name}`, 'Signed in as Owner (Full access).', 'success');
+        return { ok: true, restaurant: ownerRest };
+      }
+
+      // 2. Check Manager / Staff team member login (by mobile number OR email)
+      for (const r of data.restaurants) {
+        const members = r.teamMembers || [];
+        const match = members.find((m) => {
+          if (cleanId && m.email && m.email.toLowerCase() === cleanId) return true;
+          if (isPhoneLookup && normalizePhoneDigits(m.phone) === inputDigits) return true;
+          return false;
+        });
+        if (match) {
+          if (match.password !== (password || '').trim()) {
+            return { ok: false, error: 'Incorrect PIN / password for this mobile number.' };
+          }
+          setSession({
+            role: 'restaurant',
+            name: match.name,
+            email: match.email || r.ownerEmail,
+            phone: match.phone,
+            restaurantId: r.id,
+            partnerRole: match.role,
+            partnerMemberId: match.id,
+          });
+          pushToast(
+            `Welcome, ${match.name}`,
+            `Signed in as ${match.role === 'manager' ? 'Manager' : 'Staff'} for ${r.name}.`,
+            'success'
+          );
+          return { ok: true, restaurant: r };
+        }
+      }
+
+      return { ok: false, error: 'No restaurant account found for this mobile number or email.' };
     },
     [data.restaurants, pushToast]
   );
@@ -3137,6 +3374,9 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
     toggleRestaurantOpen,
     updateRestaurantProfile,
     resubmitRestaurantForApproval,
+    addPartnerTeamMember,
+    updatePartnerTeamMember,
+    deletePartnerTeamMember,
     addMenuItem,
     bulkAddMenuItems,
     updateMenuItem,
@@ -3147,6 +3387,7 @@ export function ZhingatProvider({ children }: { children: React.ReactNode }) {
     deleteMenuCategory,
     updateOrderStatus,
     assignOrderRider,
+    updateOrderRiderLocation,
     triggerPrepDelayAlert,
     replyToReview,
     updateComplaintStatus,

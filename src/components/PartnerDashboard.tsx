@@ -38,6 +38,8 @@ import {
   Store,
   Trash2,
   Upload,
+  UserPlus,
+  Users,
   UtensilsCrossed,
   Volume2,
   VolumeX,
@@ -70,6 +72,7 @@ import {
 import { compressImageFile, getImageStorageLabel } from '../lib/media';
 import { formatDateKey, IMAGES } from '../lib/seed';
 import { playOrderChime, unlockAudio } from '../lib/sound';
+import { LocationPickerMap } from './LocationPickerMap';
 import {
   buildWhatsappUrl,
   calculatePrepTimeMins,
@@ -79,11 +82,26 @@ import {
   formatTime12h,
   useZhingat,
 } from '../lib/store';
-import type { BankKycPatch, MenuAddon, MenuItem, Order, OrderItem, OrderStatus, PartnerTicketCategory } from '../types/zhingat';
+import {
+  getPartnerCapabilities,
+  PARTNER_ROLE_LABELS,
+  PARTNER_ROLE_PERMISSIONS,
+} from '../lib/partnerPermissions';
+import type {
+  BankKycPatch,
+  MenuAddon,
+  MenuItem,
+  Order,
+  OrderItem,
+  OrderStatus,
+  PartnerMemberRole,
+  PartnerTeamMember,
+  PartnerTicketCategory,
+} from '../types/zhingat';
 import { FoodImage } from './FoodImage';
 import { VegMark } from './VegMark';
 
-type PartnerTab = 'orders' | 'menu' | 'reporting' | 'payouts' | 'reviews' | 'complaints' | 'profile' | 'help';
+type PartnerTab = 'orders' | 'menu' | 'reporting' | 'payouts' | 'reviews' | 'complaints' | 'profile' | 'team' | 'help';
 
 interface PartnerDashboardProps {
   onBackToStorefront: () => void;
@@ -141,6 +159,9 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
     toggleRestaurantOpen,
     updateRestaurantProfile,
     resubmitRestaurantForApproval,
+    addPartnerTeamMember,
+    updatePartnerTeamMember,
+    deletePartnerTeamMember,
     addMenuItem,
     bulkAddMenuItems,
     updateMenuItem,
@@ -241,6 +262,8 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
   const [regPass, setRegPass] = useState('');
   const [regAddress, setRegAddress] = useState('');
   const [regCity, setRegCity] = useState('Mumbai');
+  const [regLat, setRegLat] = useState<number | undefined>(undefined);
+  const [regLng, setRegLng] = useState<number | undefined>(undefined);
   const [regFssai, setRegFssai] = useState('');
   const [regFssaiDoc, setRegFssaiDoc] = useState('');
   const [regFssaiDocName, setRegFssaiDocName] = useState('');
@@ -298,6 +321,27 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
 
   // Dashboard
   const [tab, setTab] = useState<PartnerTab>('orders');
+  const currentPartnerRole: PartnerMemberRole = session?.partnerRole || 'owner';
+  const caps = useMemo(() => getPartnerCapabilities(currentPartnerRole), [currentPartnerRole]);
+
+  useEffect(() => {
+    if (tab === 'reporting' && !caps.canViewReporting) setTab('orders');
+    if (tab === 'payouts' && !caps.canViewPayouts) setTab('orders');
+  }, [caps.canViewPayouts, caps.canViewReporting, tab]);
+
+  // Team & Roles state (Zomato-style Owner / Manager / Staff)
+  const [teamSearch, setTeamSearch] = useState('');
+  const [permDrawerRole, setPermDrawerRole] = useState<PartnerMemberRole | null>(null);
+  const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState<PartnerTeamMember | null>(null);
+  const [memberName, setMemberName] = useState('');
+  const [memberPhone, setMemberPhone] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberRole, setMemberRole] = useState<'manager' | 'staff'>('staff');
+  const [memberPassword, setMemberPassword] = useState('');
+  const [memberError, setMemberError] = useState('');
+  const [confirmDeleteMember, setConfirmDeleteMember] = useState<PartnerTeamMember | null>(null);
+
   const [notifOpen, setNotifOpen] = useState(false);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -364,6 +408,8 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
   const [profileName, setProfileName] = useState('');
   const [profilePhone, setProfilePhone] = useState('');
   const [profileAddr, setProfileAddr] = useState('');
+  const [profileLat, setProfileLat] = useState<number | undefined>(undefined);
+  const [profileLng, setProfileLng] = useState<number | undefined>(undefined);
   const [profileHours, setProfileHours] = useState('');
   const [profileTime, setProfileTime] = useState('');
   const [profileCost, setProfileCost] = useState('');
@@ -394,6 +440,8 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
       setProfileName(partnerRestaurant.name);
       setProfilePhone(partnerRestaurant.ownerPhone);
       setProfileAddr(partnerRestaurant.address);
+      setProfileLat(partnerRestaurant.lat);
+      setProfileLng(partnerRestaurant.lng);
       setProfileHours(partnerRestaurant.openingHours || '10:00 AM – 11:00 PM');
       setProfileTime(String(partnerRestaurant.deliveryTimeMins));
       setProfileCost(String(partnerRestaurant.costForTwo));
@@ -835,6 +883,64 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
     else setLoginError('');
   };
 
+  const openAddMemberModal = (defaultRole: 'manager' | 'staff' = 'staff') => {
+    setEditingMember(null);
+    setMemberName('');
+    setMemberPhone('');
+    setMemberEmail('');
+    setMemberRole(defaultRole === 'manager' && !caps.canAddManager ? 'staff' : defaultRole);
+    setMemberPassword('');
+    setMemberError('');
+    setMemberModalOpen(true);
+  };
+
+  const openEditMemberModal = (member: PartnerTeamMember) => {
+    setEditingMember(member);
+    setMemberName(member.name);
+    setMemberPhone(member.phone);
+    setMemberEmail(member.email || '');
+    setMemberRole(member.role);
+    setMemberPassword(member.password);
+    setMemberError('');
+    setMemberModalOpen(true);
+  };
+
+  const handleSaveMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!partnerRestaurant) return;
+    setMemberError('');
+    const digits = memberPhone.replace(/\D/g, '');
+    const pinToUse = memberPassword.trim() || (digits.length >= 4 ? digits.slice(-4) : '');
+
+    if (editingMember) {
+      const res = updatePartnerTeamMember(partnerRestaurant.id, editingMember.id, {
+        name: memberName,
+        phone: memberPhone,
+        email: memberEmail,
+        role: caps.canAddManager ? memberRole : editingMember.role,
+        password: pinToUse,
+      });
+      if (!res.ok) {
+        setMemberError(res.error || 'Could not update user.');
+        return;
+      }
+    } else {
+      const res = addPartnerTeamMember(partnerRestaurant.id, {
+        name: memberName,
+        phone: memberPhone,
+        email: memberEmail,
+        role: caps.canAddManager ? memberRole : 'staff',
+        password: pinToUse,
+        addedBy: session?.name || partnerRestaurant.ownerName,
+      });
+      if (!res.ok) {
+        setMemberError(res.error || 'Could not add user.');
+        return;
+      }
+    }
+    setMemberModalOpen(false);
+  };
+
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError('');
@@ -886,6 +992,8 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
       cuisine: regCuisines,
       address: regAddress,
       city: regCity,
+      lat: regLat,
+      lng: regLng,
       fssaiLicense: regFssai,
       fssaiDocUrl: regFssaiDoc,
       fssaiDocName: regFssaiDocName,
@@ -1424,21 +1532,31 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   </p>
                 )}
                 <div className="space-y-3">
-                  <input
-                    type="email"
-                    required
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="Owner email"
-                    className="w-full rounded-lg border border-[#E6E2DC] px-3.5 py-2.5 text-sm focus:border-[#D92B3A] focus:outline-none"
-                  />
-                  <input
-                    type="password"
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Password"
-                    className="w-full rounded-lg border border-[#E6E2DC] px-3.5 py-2.5 text-sm focus:border-[#D92B3A] focus:outline-none"
-                  />
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#6B655E]">
+                      Mobile Number or Email (Owner / Manager / Staff)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="e.g. 9820012345 or owner@restaurant.in"
+                      className="w-full rounded-lg border border-[#E6E2DC] px-3.5 py-2.5 text-sm focus:border-[#D92B3A] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#6B655E]">
+                      Password / Login PIN
+                    </label>
+                    <input
+                      type="password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="Password or PIN (last 4 digits by default)"
+                      className="w-full rounded-lg border border-[#E6E2DC] px-3.5 py-2.5 text-sm focus:border-[#D92B3A] focus:outline-none"
+                    />
+                  </div>
                 </div>
                 <button
                   type="submit"
@@ -1447,8 +1565,9 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   Open Partner Dashboard
                 </button>
                 <p className="border-t border-[#F0ECE6] pt-4 text-xs text-[#6B655E]">
-                  Demo: <span className="font-mono">partner@zhingat.in</span> / <span className="font-mono">partner123</span>
-                  {' · '}Pending demo: <span className="font-mono">kesardosa@zhingat.in</span>
+                  Demo Owner: <span className="font-mono">partner@zhingat.in</span> / <span className="font-mono">partner123</span>
+                  <br />
+                  Managers &amp; Staff added under <strong>Team &amp; Roles</strong> can sign in directly with their mobile number.
                 </p>
               </form>
             )}
@@ -1489,6 +1608,28 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   <div className="sm:col-span-2">
                     <label className="text-[11px] font-semibold text-[#6B655E]">Full address *</label>
                     <input type="text" required value={regAddress} onChange={(e) => setRegAddress(e.target.value)} placeholder="Shop no., street, landmark, area" className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2.5 text-sm focus:border-[#D92B3A] focus:outline-none" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <LocationPickerMap
+                      lat={regLat}
+                      lng={regLng}
+                      onChange={(coords, detected) => {
+                        setRegLat(coords.lat);
+                        setRegLng(coords.lng);
+                        if (detected) {
+                          if (!regAddress.trim() && detected.line1) {
+                            setRegAddress([detected.line1, detected.area].filter(Boolean).join(', '));
+                          }
+                          if ((!regCity.trim() || regCity === 'Mumbai') && detected.city) {
+                            setRegCity(detected.city);
+                          }
+                        }
+                      }}
+                      title="Pickup GPS Pin (Required for Riders)"
+                      subtitle="Tap 'Use Current GPS' while standing at your shop, or drag the pin to your pickup doorway."
+                      pinColor="red"
+                      heightClass="h-56"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-semibold text-[#6B655E]">GSTIN (optional)</label>
@@ -1893,17 +2034,38 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
     );
   }
 
-  // Zomato Partner-style Left Sidebar Navigation (Strictly NO Offers / Hyperpure / Ads!)
-  const navItems: { id: PartnerTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }[] = [
-    { id: 'orders', label: 'Orders', icon: ClipboardList, badge: activeOrdersCount },
-    { id: 'menu', label: 'Menu', icon: UtensilsCrossed },
-    { id: 'reporting', label: 'Reporting', icon: BarChart3 },
-    { id: 'payouts', label: 'Sales & Payouts', icon: Wallet },
-    { id: 'reviews', label: 'Reviews', icon: MessageSquare, badge: restReviews.length },
-    { id: 'complaints', label: 'Complaints', icon: AlertTriangle, badge: openComplaintsCount },
-    { id: 'profile', label: 'Shop Profile', icon: Store },
-    { id: 'help', label: 'Help & Support', icon: LifeBuoy, badge: openTicketsCount },
+  // Zomato Partner-style Left Sidebar Navigation (Strictly role-scoped & NO Offers / Hyperpure / Ads!)
+  const allNavItems: {
+    id: PartnerTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+    visible: boolean;
+  }[] = [
+    { id: 'orders', label: 'Orders', icon: ClipboardList, badge: activeOrdersCount, visible: true },
+    { id: 'menu', label: 'Menu', icon: UtensilsCrossed, visible: true },
+    { id: 'reporting', label: 'Reporting', icon: BarChart3, visible: caps.canViewReporting },
+    { id: 'payouts', label: 'Sales & Payouts', icon: Wallet, visible: caps.canViewPayouts },
+    { id: 'reviews', label: 'Reviews', icon: MessageSquare, badge: restReviews.length, visible: true },
+    { id: 'complaints', label: 'Complaints', icon: AlertTriangle, badge: openComplaintsCount, visible: true },
+    { id: 'profile', label: 'Shop Profile', icon: Store, visible: true },
+    {
+      id: 'team',
+      label: 'Team & Roles',
+      icon: Users,
+      badge: (partnerRestaurant.teamMembers?.length || 0) + 1,
+      visible: true,
+    },
+    { id: 'help', label: 'Help & Support', icon: LifeBuoy, badge: openTicketsCount, visible: true },
   ];
+  const navItems = allNavItems.filter((item) => item.visible);
+
+  const roleBadgeClass =
+    currentPartnerRole === 'owner'
+      ? 'bg-[#141210] text-white'
+      : currentPartnerRole === 'manager'
+      ? 'bg-[#1D4ED8]/10 text-[#1D4ED8]'
+      : 'bg-[#15803D]/10 text-[#15803D]';
 
   return (
     <div className="flex min-h-screen bg-[#F5F4F1] text-[#141210]">
@@ -1913,6 +2075,12 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
           <p className="font-display text-lg font-bold text-[#D92B3A]">{storeConfig.brandName} Partner</p>
           <p className="mt-1 truncate text-xs font-semibold text-[#141210]">{partnerRestaurant.name}</p>
           <p className="truncate text-[11px] text-[#6B655E]">{partnerRestaurant.city}</p>
+          <div className="mt-2 flex items-center gap-1.5">
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${roleBadgeClass}`}>
+              {PARTNER_ROLE_LABELS[currentPartnerRole]}
+            </span>
+            <span className="truncate text-[11px] text-[#6B655E]">{session?.name || partnerRestaurant.ownerName}</span>
+          </div>
         </div>
 
         <nav className="flex-1 space-y-1 p-3">
@@ -1967,13 +2135,17 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                 ? 'Sales & Payouts'
                 : tab === 'profile'
                 ? 'Shop Profile & Bank Details'
+                : tab === 'team'
+                ? 'Team & Roles'
                 : tab === 'reporting'
                 ? 'Reporting'
                 : tab === 'help'
                 ? 'Help & Support'
                 : tab}
             </h1>
-            <p className="truncate text-xs text-[#6B655E] lg:hidden">{partnerRestaurant.name}</p>
+            <p className="truncate text-xs text-[#6B655E] lg:hidden">
+              {partnerRestaurant.name} · {PARTNER_ROLE_LABELS[currentPartnerRole]}
+            </p>
           </div>
 
           <div className="relative flex items-center gap-2.5 shrink-0">
@@ -2561,6 +2733,16 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
           {/* MENU TAB — Zomato-style Two-Pane Category + Item Editor */}
           {tab === 'menu' && (
             <div className="space-y-5">
+              {/* Staff View-Only Notice */}
+              {!caps.canEditFullMenu && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#15803D]/25 bg-[#F0FDF4] px-4 py-2.5 text-xs text-[#166534]">
+                  <span className="font-semibold">
+                    Staff Mode: You can mark items <strong>In Stock / Sold Out</strong> only.
+                  </span>
+                  <span className="text-[11px]">Contact Owner or Manager to add, edit, or delete dishes.</span>
+                </div>
+              )}
+
               {/* Top Bar: Search + Add Category + Add Item */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6E2DC] bg-white p-4">
                 <div className="relative flex-1 min-w-[220px] max-w-md">
@@ -2573,34 +2755,36 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                     className="w-full rounded-lg border border-[#E6E2DC] bg-[#F8F7F4] py-2 pl-9 pr-3 text-sm focus:border-[#D92B3A] focus:bg-white focus:outline-none"
                   />
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={openBulkMenuImporter}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#15803D]/40 bg-[#F0FDF4] px-3.5 py-2 text-xs font-semibold text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer"
-                  >
-                    <FileSpreadsheet className="h-4 w-4" />
-                    <span>Bulk Import (PDF / CSV)</span>
-                  </button>
-                  <button
-                    onClick={() => setShowAddCat(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
-                  >
-                    <FolderPlus className="h-4 w-4 text-[#D92B3A]" />
-                    <span>+ Add Category</span>
-                  </button>
-                  <button
-                    onClick={() => openAddDish()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#D92B3A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B91E2C] cursor-pointer"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Add New Item</span>
-                  </button>
-                </div>
+                {caps.canEditFullMenu && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={openBulkMenuImporter}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#15803D]/40 bg-[#F0FDF4] px-3.5 py-2 text-xs font-semibold text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer"
+                    >
+                      <FileSpreadsheet className="h-4 w-4" />
+                      <span>Bulk Import (PDF / CSV)</span>
+                    </button>
+                    <button
+                      onClick={() => setShowAddCat(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E2DC] bg-white px-3.5 py-2 text-xs font-semibold text-[#141210] hover:bg-[#F8F7F4] cursor-pointer"
+                    >
+                      <FolderPlus className="h-4 w-4 text-[#D92B3A]" />
+                      <span>+ Add Category</span>
+                    </button>
+                    <button
+                      onClick={() => openAddDish()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#D92B3A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B91E2C] cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Add New Item</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Dish Form Modal/Card (with clear labels above EVERY input) */}
-              {showDishForm && (
+              {caps.canEditFullMenu && showDishForm && (
                 <form onSubmit={handleSaveDish} className="space-y-5 rounded-2xl border-2 border-[#D92B3A]/20 bg-white p-6 shadow-sm">
                   <div className="flex items-center justify-between border-b border-[#F0ECE6] pb-3">
                     <div>
@@ -2845,15 +3029,17 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                     <span className="font-display text-sm font-bold">
                       Categories ({menuCategories.length})
                     </span>
-                    <button
-                      onClick={() => setShowAddCat((v) => !v)}
-                      className="text-xs font-semibold text-[#D92B3A] hover:underline cursor-pointer"
-                    >
-                      + Add Category
-                    </button>
+                    {caps.canEditFullMenu && (
+                      <button
+                        onClick={() => setShowAddCat((v) => !v)}
+                        className="text-xs font-semibold text-[#D92B3A] hover:underline cursor-pointer"
+                      >
+                        + Add Category
+                      </button>
+                    )}
                   </div>
 
-                  {showAddCat && (
+                  {caps.canEditFullMenu && showAddCat && (
                     <form onSubmit={handleCreateCategory} className="border-b border-[#E6E2DC] bg-[#FFF8F8] p-3 space-y-2">
                       <label className="block text-[11px] font-semibold text-[#141210]">New category name</label>
                       <div className="flex gap-2">
@@ -2934,27 +3120,29 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                               >
                                 {cat} <span className="font-mono font-normal text-[#6B655E]">({count})</span>
                               </button>
-                              <div className="flex shrink-0 items-center gap-1.5 opacity-80 group-hover:opacity-100">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setRenamingCat(cat);
-                                    setRenameCatDraft(cat);
-                                  }}
-                                  className="rounded p-1 text-[#6B655E] hover:bg-white hover:text-[#141210] cursor-pointer"
-                                  aria-label={`Rename ${cat}`}
-                                >
-                                  <Pencil className="h-3 w-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteCat(cat)}
-                                  className="rounded p-1 text-[#6B655E] hover:bg-white hover:text-[#D92B3A] cursor-pointer"
-                                  aria-label={`Delete ${cat}`}
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
-                              </div>
+                              {caps.canEditFullMenu && (
+                                <div className="flex shrink-0 items-center gap-1.5 opacity-80 group-hover:opacity-100">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRenamingCat(cat);
+                                      setRenameCatDraft(cat);
+                                    }}
+                                    className="rounded p-1 text-[#6B655E] hover:bg-white hover:text-[#141210] cursor-pointer"
+                                    aria-label={`Rename ${cat}`}
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteCat(cat)}
+                                    className="rounded p-1 text-[#6B655E] hover:bg-white hover:text-[#D92B3A] cursor-pointer"
+                                    aria-label={`Delete ${cat}`}
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              )}
                             </>
                           )}
                         </div>
@@ -3034,18 +3222,22 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                             >
                               {dish.isAvailable ? 'In stock' : 'Sold out'}
                             </button>
-                            <button
-                              onClick={() => openEditDish(dish)}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px] font-medium cursor-pointer"
-                            >
-                              <Pencil className="h-3 w-3" /> Edit
-                            </button>
-                            <button
-                              onClick={() => deleteMenuItem(dish.id)}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px] text-[#D92B3A] cursor-pointer"
-                            >
-                              <Trash2 className="h-3 w-3" /> Delete
-                            </button>
+                            {caps.canEditFullMenu && (
+                              <>
+                                <button
+                                  onClick={() => openEditDish(dish)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px] font-medium cursor-pointer"
+                                >
+                                  <Pencil className="h-3 w-3" /> Edit
+                                </button>
+                                <button
+                                  onClick={() => deleteMenuItem(dish.id)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#E6E2DC] bg-white px-2.5 py-1.5 text-[11px] text-[#D92B3A] cursor-pointer"
+                                >
+                                  <Trash2 className="h-3 w-3" /> Delete
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -3895,6 +4087,10 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (!caps.canEditOutletSettings) {
+                  pushToast('Read-only access', 'Staff can toggle outlet Online/Offline only.', 'alert');
+                  return;
+                }
                 const nextSchedule = {
                   enabled: schedEnabled,
                   openTime: schedOpenTime || '11:00',
@@ -3908,6 +4104,8 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   name: profileName,
                   ownerPhone: profilePhone,
                   address: profileAddr,
+                  lat: profileLat,
+                  lng: profileLng,
                   openingHours: schedEnabled ? formatScheduleSummary(nextSchedule) : profileHours,
                   schedule: nextSchedule,
                   ...(schedEnabled && evalNow ? { isOpen: evalNow.shouldBeOpen } : {}),
@@ -3939,6 +4137,12 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
               }}
               className="max-w-3xl space-y-6 rounded-2xl border border-[#E6E2DC] bg-white p-6"
             >
+              {!caps.canEditOutletSettings && (
+                <div className="rounded-xl border border-[#15803D]/25 bg-[#F0FDF4] px-4 py-2.5 text-xs font-semibold text-[#166534]">
+                  Staff Mode: Shop details, timings &amp; Bank/KYC are view-only. Use the Online/Offline toggle at the top to open or close the outlet.
+                </div>
+              )}
+              <fieldset disabled={!caps.canEditOutletSettings} className={`space-y-6 ${!caps.canEditOutletSettings ? 'opacity-80' : ''}`}>
               <div>
                 <h2 className="font-display text-lg font-bold">Public shop details (visible to customers)</h2>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -3957,6 +4161,23 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   <div className="sm:col-span-2">
                     <label className="text-xs font-medium text-[#6B655E]">Address</label>
                     <input type="text" value={profileAddr} onChange={(e) => setProfileAddr(e.target.value)} className="mt-1 w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm" />
+                  </div>
+                  <div className={`sm:col-span-2 ${!caps.canEditOutletSettings ? 'pointer-events-none opacity-75' : ''}`}>
+                    <LocationPickerMap
+                      lat={profileLat}
+                      lng={profileLng}
+                      onChange={(coords, detected) => {
+                        setProfileLat(coords.lat);
+                        setProfileLng(coords.lng);
+                        if (detected && !profileAddr.trim() && detected.line1) {
+                          setProfileAddr([detected.line1, detected.area].filter(Boolean).join(', '));
+                        }
+                      }}
+                      title="Shop Pickup GPS Location"
+                      subtitle="Riders use this exact pin to reach your kitchen quickly. Drag to adjust or tap 'Use Current GPS'."
+                      pinColor="red"
+                      heightClass="h-56"
+                    />
                   </div>
                   <div>
                     <label className="text-xs font-medium text-[#6B655E]">Delivery Time (mins)</label>
@@ -4169,7 +4390,7 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                         : 'Shared securely with Zhingat Support to settle your payouts. Not visible to customers.'}
                     </p>
                   </div>
-                  {isBankKycLocked && (
+                  {isBankKycLocked && caps.canRequestBankKyc && (
                     <button
                       type="button"
                       onClick={openBankChangeModal}
@@ -4183,6 +4404,11 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                       <Pencil className="h-3.5 w-3.5" />
                       {pendingChangeRequest ? 'Change Request Pending' : 'Request Change / Update'}
                     </button>
+                  )}
+                  {isBankKycLocked && !caps.canRequestBankKyc && (
+                    <span className="rounded-lg bg-[#F5F4F1] px-3 py-1.5 text-[11px] font-semibold text-[#6B655E]">
+                      Owner only for Bank/KYC changes
+                    </span>
                   )}
                 </div>
 
@@ -4412,23 +4638,247 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <button type="submit" className="rounded-lg bg-[#D92B3A] px-5 py-2.5 text-xs font-semibold text-white cursor-pointer">
-                  {isBankKycLocked ? 'Save shop details & schedule' : 'Save shop & bank details'}
-                </button>
-                {partnerRestaurant.status === 'rejected' && (
-                  <button
-                    type="button"
-                    onClick={openResubmitModal}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#166534] cursor-pointer"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    Re-submit for Approval
+              </fieldset>
+              {caps.canEditOutletSettings && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <button type="submit" className="rounded-lg bg-[#D92B3A] px-5 py-2.5 text-xs font-semibold text-white cursor-pointer">
+                    {isBankKycLocked ? 'Save shop details & schedule' : 'Save shop & bank details'}
                   </button>
-                )}
-              </div>
+                  {partnerRestaurant.status === 'rejected' && (
+                    <button
+                      type="button"
+                      onClick={openResubmitModal}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#166534] cursor-pointer"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      Re-submit for Approval
+                    </button>
+                  )}
+                </div>
+              )}
             </form>
           )}
+
+          {/* TEAM & ROLES TAB — Zomato-style Contact Details with Owner / Manager / Staff Permissions */}
+          {tab === 'team' && (() => {
+            const q = teamSearch.trim().toLowerCase();
+            const qDigits = q.replace(/\D/g, '');
+            const allMembers = partnerRestaurant.teamMembers || [];
+            const matchesSearch = (name: string, phone: string, email?: string) => {
+              if (!q) return true;
+              if (name.toLowerCase().includes(q)) return true;
+              if (email && email.toLowerCase().includes(q)) return true;
+              if (phone.toLowerCase().includes(q)) return true;
+              if (qDigits && phone.replace(/\D/g, '').includes(qDigits)) return true;
+              return false;
+            };
+            const showOwner = matchesSearch(
+              partnerRestaurant.ownerName,
+              partnerRestaurant.ownerPhone,
+              partnerRestaurant.ownerEmail
+            );
+            const managers = allMembers.filter(
+              (m) => m.role === 'manager' && matchesSearch(m.name, m.phone, m.email)
+            );
+            const staffList = allMembers.filter(
+              (m) => m.role === 'staff' && matchesSearch(m.name, m.phone, m.email)
+            );
+
+            const renderMemberRow = (m: PartnerTeamMember) => {
+              const initials = m.name
+                .split(/\s+/)
+                .map((p) => p[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase();
+              const canEdit = caps.canEditMember(m.role);
+              const canDel = caps.canDeleteMember(m.role);
+              const loginShareMsg = `Hello ${m.name}, you have been added as *${PARTNER_ROLE_LABELS[m.role]}* for *${partnerRestaurant.name}* on ${storeConfig.brandName} Partner.\nLogin Mobile: ${m.phone}\nPIN: ${m.password}\nLink: ${window.location.origin}/partner`;
+              return (
+                <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                        m.role === 'manager'
+                          ? 'bg-[#DBEAFE] text-[#1D4ED8]'
+                          : 'bg-[#DCFCE7] text-[#15803D]'
+                      }`}
+                    >
+                      {initials || 'U'}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#141210]">{m.name}</p>
+                      <p className="font-mono text-xs text-[#6B655E]">{m.phone}</p>
+                      {m.email ? (
+                        <p className="truncate text-[11px] text-[#6B655E]">{m.email}</p>
+                      ) : canEdit ? (
+                        <button
+                          type="button"
+                          onClick={() => openEditMemberModal(m)}
+                          className="text-[11px] font-medium text-[#1D4ED8] hover:underline cursor-pointer"
+                        >
+                          Add email address
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={buildWhatsappUrl(m.phone, loginShareMsg)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#16A34A]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[#15803D] hover:bg-[#16A34A]/20"
+                      title="Send login details on WhatsApp"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Send Login</span>
+                    </a>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => openEditMemberModal(m)}
+                        className="rounded-lg border border-[#E6E2DC] bg-white p-1.5 text-[#1D4ED8] hover:bg-[#F8F7F4] cursor-pointer"
+                        title="Edit user"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {canDel && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteMember(m)}
+                        className="rounded-lg border border-[#E6E2DC] bg-white p-1.5 text-[#D92B3A] hover:bg-[#FEF2F2] cursor-pointer"
+                        title="Remove user"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            };
+
+            return (
+              <div className="max-w-4xl space-y-5">
+                {/* Search + Invite new user header */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6E2DC] bg-white p-4">
+                  <div className="relative flex-1 min-w-[220px] max-w-md">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B655E]" />
+                    <input
+                      type="text"
+                      value={teamSearch}
+                      onChange={(e) => setTeamSearch(e.target.value)}
+                      placeholder="Search using name, email or phone number"
+                      className="w-full rounded-lg border border-[#E6E2DC] bg-[#F8F7F4] py-2 pl-9 pr-3 text-sm focus:border-[#D92B3A] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openAddMemberModal(caps.canAddManager ? 'manager' : 'staff')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] cursor-pointer"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    Invite new user
+                  </button>
+                </div>
+
+                {/* Owner Section */}
+                <section className="rounded-2xl border border-[#E6E2DC] bg-white px-5 py-4">
+                  <div className="flex items-center justify-between border-b border-[#F0ECE6] pb-2.5">
+                    <h2 className="font-display text-sm font-bold text-[#141210]">Owner</h2>
+                    <button
+                      type="button"
+                      onClick={() => setPermDrawerRole('owner')}
+                      className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                    >
+                      View permissions
+                    </button>
+                  </div>
+                  {showOwner ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1D4ED8] text-sm font-bold text-white">
+                          {(partnerRestaurant.ownerName || 'O')[0].toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-[#141210]">{partnerRestaurant.ownerName}</p>
+                          <p className="font-mono text-xs text-[#6B655E]">{partnerRestaurant.ownerPhone}</p>
+                          <p className="truncate text-[11px] text-[#6B655E]">{partnerRestaurant.ownerEmail}</p>
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-[#141210] px-2.5 py-1 text-[10px] font-bold text-white">
+                        Full Access
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="py-3 text-xs text-[#6B655E]">No matching owner found.</p>
+                  )}
+                </section>
+
+                {/* Manager Section */}
+                <section className="rounded-2xl border border-[#E6E2DC] bg-white px-5 py-4">
+                  <div className="flex items-center justify-between border-b border-[#F0ECE6] pb-2.5">
+                    <h2 className="font-display text-sm font-bold text-[#141210]">
+                      Manager ({allMembers.filter((m) => m.role === 'manager').length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setPermDrawerRole('manager')}
+                      className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                    >
+                      View permissions
+                    </button>
+                  </div>
+                  {managers.length === 0 ? (
+                    <p className="py-4 text-xs text-[#6B655E]">
+                      No one added as manager yet.{' '}
+                      {caps.canAddManager && (
+                        <button
+                          type="button"
+                          onClick={() => openAddMemberModal('manager')}
+                          className="font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                        >
+                          Add a manager now.
+                        </button>
+                      )}
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#F0ECE6]">{managers.map(renderMemberRow)}</div>
+                  )}
+                </section>
+
+                {/* Staff Section */}
+                <section className="rounded-2xl border border-[#E6E2DC] bg-white px-5 py-4">
+                  <div className="flex items-center justify-between border-b border-[#F0ECE6] pb-2.5">
+                    <h2 className="font-display text-sm font-bold text-[#141210]">
+                      Staff ({allMembers.filter((m) => m.role === 'staff').length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setPermDrawerRole('staff')}
+                      className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                    >
+                      View permissions
+                    </button>
+                  </div>
+                  {staffList.length === 0 ? (
+                    <p className="py-4 text-xs text-[#6B655E]">
+                      No one added as staff yet.{' '}
+                      <button
+                        type="button"
+                        onClick={() => openAddMemberModal('staff')}
+                        className="font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                      >
+                        Invite someone now.
+                      </button>
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#F0ECE6]">{staffList.map(renderMemberRow)}</div>
+                  )}
+                </section>
+              </div>
+            );
+          })()}
         </main>
       </div>
 
@@ -5285,6 +5735,228 @@ export function PartnerDashboard({ onBackToStorefront }: PartnerDashboardProps) 
                   Import {bulkDrafts.filter((d) => d.name.trim()).length} Dishes into Menu
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Right-Side Role Permissions Slide-Over Drawer (Zomato Partner Style) */}
+      {permDrawerRole && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/45" onClick={() => setPermDrawerRole(null)}>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-full w-full max-w-sm flex-col bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#E6E2DC] px-5 py-4">
+              <h3 className="font-display text-base font-bold text-[#141210]">
+                {PARTNER_ROLE_LABELS[permDrawerRole]} permissions
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPermDrawerRole(null)}
+                className="rounded-lg p-1.5 text-[#6B655E] hover:bg-[#F8F7F4] cursor-pointer"
+                aria-label="Close permissions"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex-1 divide-y divide-[#F0ECE6] overflow-y-auto px-5 py-2">
+              {PARTNER_ROLE_PERMISSIONS[permDrawerRole].map((perm) => (
+                <div key={perm.title} className="py-3.5">
+                  <p className="text-sm font-semibold text-[#141210]">{perm.title}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-[#6B655E]">{perm.description}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Team Member Modal (Mobile Number + Auto Role Permissions) */}
+      {memberModalOpen && partnerRestaurant && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+          <form
+            onSubmit={handleSaveMember}
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#F0ECE6] pb-3">
+              <div>
+                <h3 className="font-display text-lg font-bold text-[#141210]">
+                  {editingMember ? 'Edit team member' : 'Invite new user by mobile number'}
+                </h3>
+                <p className="text-xs text-[#6B655E]">
+                  Permissions are applied automatically based on the selected role.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMemberModalOpen(false)}
+                className="rounded-lg p-1 text-[#6B655E] hover:bg-[#F8F7F4] cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {memberError && (
+              <div className="flex items-start gap-2 rounded-lg border border-[#D92B3A]/30 bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#D92B3A]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{memberError}</span>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#141210]">Select Role *</label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={!caps.canAddManager}
+                    onClick={() => setMemberRole('manager')}
+                    className={`rounded-xl border-2 px-3 py-2.5 text-left transition-colors ${
+                      !caps.canAddManager
+                        ? 'border-[#E6E2DC] bg-[#F5F4F1] text-[#847D73] cursor-not-allowed'
+                        : memberRole === 'manager'
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] cursor-pointer'
+                        : 'border-[#E6E2DC] bg-white text-[#141210] cursor-pointer'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">Manager</p>
+                    <p className="text-[10px] opacity-80">Orders, Menu, Insights &amp; Payouts</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMemberRole('staff')}
+                    className={`rounded-xl border-2 px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                      memberRole === 'staff'
+                        ? 'border-[#15803D] bg-[#F0FDF4] text-[#15803D]'
+                        : 'border-[#E6E2DC] bg-white text-[#141210]'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">Staff</p>
+                    <p className="text-[10px] opacity-80">Orders &amp; Stock toggle only</p>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#141210]">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={memberName}
+                  onChange={(e) => setMemberName(e.target.value)}
+                  placeholder="e.g. Sajid Khan"
+                  className="w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm focus:border-[#D92B3A] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#141210]">Mobile Number *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={memberPhone}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setMemberPhone(val);
+                      if (!editingMember && !memberPassword) {
+                        const d = val.replace(/\D/g, '');
+                        if (d.length >= 10) setMemberPassword(d.slice(-4));
+                      }
+                    }}
+                    placeholder="+91 98765 43210"
+                    className="w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm font-mono focus:border-[#D92B3A] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#141210]">Login PIN / Password *</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={4}
+                    value={memberPassword}
+                    onChange={(e) => setMemberPassword(e.target.value)}
+                    placeholder="Min 4 chars (auto: last 4 digits)"
+                    className="w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm font-mono focus:border-[#D92B3A] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#6B655E]">Email address (optional)</label>
+                <input
+                  type="email"
+                  value={memberEmail}
+                  onChange={(e) => setMemberEmail(e.target.value)}
+                  placeholder="manager@restaurant.in"
+                  className="w-full rounded-lg border border-[#E6E2DC] px-3 py-2 text-sm focus:border-[#D92B3A] focus:outline-none"
+                />
+              </div>
+
+              {/* Automatic Permissions Preview */}
+              <div className="rounded-xl border border-[#E6E2DC] bg-[#FAF9F7] p-3.5 space-y-2">
+                <p className="text-xs font-bold text-[#141210]">
+                  Automatic {PARTNER_ROLE_LABELS[memberRole]} Permissions ({PARTNER_ROLE_PERMISSIONS[memberRole].length})
+                </p>
+                <ul className="space-y-1.5 text-[11px] text-[#6B655E]">
+                  {PARTNER_ROLE_PERMISSIONS[memberRole].map((perm) => (
+                    <li key={perm.title} className="flex items-start gap-1.5">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#15803D]" />
+                      <span>
+                        <strong className="text-[#141210]">{perm.title}:</strong> {perm.description}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setMemberModalOpen(false)}
+                className="rounded-lg border border-[#E6E2DC] px-4 py-2 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-[#1D4ED8] px-5 py-2 text-xs font-bold text-white hover:bg-[#1E40AF] cursor-pointer"
+              >
+                {editingMember ? 'Save changes' : `Add as ${PARTNER_ROLE_LABELS[memberRole]}`}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Confirm Remove Team Member Modal (no window.confirm) */}
+      {confirmDeleteMember && partnerRestaurant && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+            <h3 className="font-display text-lg font-bold">Remove {confirmDeleteMember.name}?</h3>
+            <p className="text-xs leading-relaxed text-[#6B655E]">
+              <strong>{confirmDeleteMember.phone}</strong> will lose {PARTNER_ROLE_LABELS[confirmDeleteMember.role]} access to {partnerRestaurant.name} immediately.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteMember(null)}
+                className="rounded-lg border border-[#E6E2DC] px-4 py-2 text-xs font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  deletePartnerTeamMember(partnerRestaurant.id, confirmDeleteMember.id);
+                  setConfirmDeleteMember(null);
+                }}
+                className="rounded-lg bg-[#D92B3A] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+              >
+                Remove user
+              </button>
             </div>
           </div>
         </div>

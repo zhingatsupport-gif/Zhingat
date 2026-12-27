@@ -11,12 +11,15 @@ import {
   Copy,
   Database,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   ImagePlus,
   KeyRound,
   LifeBuoy,
   LogOut,
+  MapPin,
   MessageCircle,
   Pencil,
   Phone,
@@ -42,9 +45,11 @@ import {
   YAxis,
 } from 'recharts';
 import { downloadCsv } from '../lib/csv';
+import { buildGoogleMapsPinUrl, hasValidCoords } from '../lib/geo';
 import { compressImageFile, getImageStorageLabel } from '../lib/media';
 import { formatDateKey, IMAGES } from '../lib/seed';
 import { buildWhatsappUrl, useZhingat } from '../lib/store';
+import { BulkMenuImportModal } from './BulkMenuImportModal';
 import type {
   BankKycPatch,
   Complaint,
@@ -335,6 +340,8 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
     phone: '',
     vehicle: 'Rapido Delivery',
   });
+  const [previewDoc, setPreviewDoc] = useState<{ label: string; url: string; name?: string } | null>(null);
+  const [bulkImportRestId, setBulkImportRestId] = useState<string | null>(null);
 
   const openRiderModal = (ord: Order) => {
     setRiderModalOrder(ord);
@@ -1728,36 +1735,77 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                         </span>
                       </div>
                     ))}
+                    {hasValidCoords(inspectedRestaurant.lat, inspectedRestaurant.lng) && (
+                      <div className="flex items-center justify-between gap-3 py-2.5">
+                        <span className="text-[#6B655E] shrink-0">Pickup GPS Pin</span>
+                        <a
+                          href={buildGoogleMapsPinUrl({
+                            lat: inspectedRestaurant.lat!,
+                            lng: inspectedRestaurant.lng!,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#15803D] hover:underline"
+                        >
+                          <MapPin className="h-3 w-3" />
+                          <span>
+                            {inspectedRestaurant.lat!.toFixed(5)}, {inspectedRestaurant.lng!.toFixed(5)}
+                          </span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    )}
                   </div>
-                  {(inspectedRestaurant.fssaiDocUrl || inspectedRestaurant.panDocUrl || inspectedRestaurant.menuDocUrl) && (
+                  {(inspectedRestaurant.coverImage || inspectedRestaurant.fssaiDocUrl || inspectedRestaurant.panDocUrl || inspectedRestaurant.menuDocUrl) && (
                     <div className="space-y-2 border-t border-[#F0ECE6] pt-3">
-                      <p className="text-xs font-bold text-[#141210]">Uploaded Documents &amp; Menu Card</p>
-                      <div className="grid gap-3 sm:grid-cols-3">
+                      <p className="text-xs font-bold text-[#141210]">Uploaded Shop Photo, Documents &amp; Menu Card</p>
+                      <div className="grid gap-3 sm:grid-cols-2">
                         {[
-                          { label: 'FSSAI Certificate', url: inspectedRestaurant.fssaiDocUrl, name: inspectedRestaurant.fssaiDocName },
-                          { label: 'PAN Card', url: inspectedRestaurant.panDocUrl, name: inspectedRestaurant.panDocName },
-                          { label: 'Menu Card', url: inspectedRestaurant.menuDocUrl, name: inspectedRestaurant.menuDocName },
-                        ].map((doc) =>
-                          doc.url ? (
+                          { label: 'Shop / Restaurant Photo', url: inspectedRestaurant.coverImage, name: `${inspectedRestaurant.name.toLowerCase().replace(/\s+/g, '-')}-shop-photo.jpg`, forceImage: true },
+                          { label: 'FSSAI Certificate', url: inspectedRestaurant.fssaiDocUrl, name: inspectedRestaurant.fssaiDocName, forceImage: false },
+                          { label: 'PAN Card', url: inspectedRestaurant.panDocUrl, name: inspectedRestaurant.panDocName, forceImage: false },
+                          { label: 'Menu Card', url: inspectedRestaurant.menuDocUrl, name: inspectedRestaurant.menuDocName, forceImage: false },
+                        ].map((doc) => {
+                          if (!doc.url) return null;
+                          const isImg = doc.forceImage || doc.url.startsWith('data:image/') || !doc.url.toLowerCase().includes('.pdf');
+                          return (
                             <div key={doc.label} className="rounded-xl border border-[#E6E2DC] bg-[#FAF9F7] p-2.5 space-y-2">
                               <p className="text-[11px] font-semibold text-[#141210]">{doc.label}</p>
-                              {doc.url.startsWith('data:image/') ? (
-                                <img src={doc.url} alt={doc.label} className="h-24 w-full rounded-lg object-cover border border-[#E6E2DC]" />
+                              {isImg ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewDoc({ label: doc.label, url: doc.url!, name: doc.name })}
+                                  className="block w-full overflow-hidden rounded-lg border border-[#E6E2DC] cursor-pointer group"
+                                  title={`Click to view full ${doc.label}`}
+                                >
+                                  <img src={doc.url} alt={doc.label} className="h-28 w-full object-cover transition group-hover:scale-105" />
+                                </button>
                               ) : (
-                                <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#E6E2DC] bg-white text-[11px] font-mono text-[#6B655E]">
+                                <div className="flex h-28 items-center justify-center rounded-lg border border-dashed border-[#E6E2DC] bg-white text-[11px] font-mono text-[#6B655E]">
                                   PDF Document
                                 </div>
                               )}
-                              <a
-                                href={doc.url}
-                                download={doc.name || `${doc.label.toLowerCase().replace(/\s+/g, '-')}`}
-                                className="inline-flex w-full items-center justify-center rounded-lg bg-[#141210] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#2A2622]"
-                              >
-                                Download {doc.label}
-                              </a>
+                              <div className="flex gap-1.5">
+                                {isImg && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewDoc({ label: doc.label, url: doc.url!, name: doc.name })}
+                                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#E6E2DC] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#141210] hover:bg-[#EFECE5] cursor-pointer"
+                                  >
+                                    <Eye className="h-3 w-3" /> View
+                                  </button>
+                                )}
+                                <a
+                                  href={doc.url}
+                                  download={doc.name || `${doc.label.toLowerCase().replace(/\s+/g, '-')}`}
+                                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#141210] px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-[#2A2622]"
+                                >
+                                  <Download className="h-3 w-3" /> Save
+                                </a>
+                              </div>
                             </div>
-                          ) : null
-                        )}
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -1863,13 +1911,23 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                       Add, edit image/price/details/add-ons, hide, or delete any dish on behalf of this restaurant.
                     </p>
                   </div>
-                  <button
-                    onClick={() => openAddDish(inspectedRestaurant.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#D92B3A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B91E2C] cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add Food Item
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBulkImportRestId(inspectedRestaurant.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/40 bg-[#FEF2F2] px-3.5 py-2 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      Bulk Import (PDF / CSV)
+                    </button>
+                    <button
+                      onClick={() => openAddDish(inspectedRestaurant.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#D92B3A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B91E2C] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Food Item
+                    </button>
+                  </div>
                 </div>
 
                 {inspectedMenu.length === 0 ? (
@@ -2359,6 +2417,12 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                             FSSAI: {r.fssaiLicense} · {dishCount} uploaded {dishCount === 1 ? 'dish' : 'dishes'}
                           </p>
                           <div className="flex flex-wrap gap-1.5 pt-1 text-[10px] font-semibold">
+                            {r.coverImage && (
+                              <span className="rounded bg-[#15803D]/10 px-1.5 py-0.5 text-[#15803D]">Shop Photo ✓</span>
+                            )}
+                            {hasValidCoords(r.lat, r.lng) && (
+                              <span className="rounded bg-[#1D4ED8]/10 px-1.5 py-0.5 text-[#1D4ED8]">GPS Pin ✓</span>
+                            )}
                             {r.fssaiDocUrl && (
                               <span className="rounded bg-[#15803D]/10 px-1.5 py-0.5 text-[#15803D]">FSSAI Doc ✓</span>
                             )}
@@ -2605,12 +2669,25 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                   </>
                 )}
                 {restaurants.length > 0 && (
-                  <button
-                    onClick={() => openAddDish(foodRestFilter !== 'all' ? foodRestFilter : restaurants[0].id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#D92B3A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#B91E2C] cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Add Dish
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBulkImportRestId(
+                          foodRestFilter !== 'all' ? foodRestFilter : restaurants[0].id
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D92B3A]/40 bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#D92B3A] hover:bg-[#FEE2E2] cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5" /> Bulk Import (PDF / CSV)
+                    </button>
+                    <button
+                      onClick={() => openAddDish(foodRestFilter !== 'all' ? foodRestFilter : restaurants[0].id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#D92B3A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#B91E2C] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Dish
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -2679,8 +2756,27 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                   Restaurants only see Accept Order &amp; Order Ready. Assign Rapido rider &amp; update delivery steps here.
                 </p>
               </div>
-              {orders.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyText('Rider Tracker Link', `${window.location.origin}/rider`)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/35 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                >
+                  <Copy className="h-3.5 w-3.5" /> Copy Rider Link
+                </button>
+                <a
+                  href="/rider"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#166534]"
+                >
+                  <Bike className="h-3.5 w-3.5" /> Open Rider Tracker
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                {orders.length > 0 && (
+                  <>
                   <button
                     type="button"
                     onClick={() =>
@@ -2728,8 +2824,9 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Clear All
                   </button>
-                </div>
-              )}
+                  </>
+                )}
+              </div>
             </div>
             <div className="overflow-x-auto rounded-2xl border border-[#E6E2DC] bg-white">
               <table className="w-full min-w-[960px] text-left text-xs tabular-nums">
@@ -2861,6 +2958,19 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
                             >
                               <Bike className="h-3 w-3" />
                               {o.rider ? 'Edit Rider' : 'Assign Rider'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyText(
+                                  `Rider GPS Link (${o.orderNumber})`,
+                                  `${window.location.origin}/rider?order=${encodeURIComponent(o.orderNumber)}`
+                                )
+                              }
+                              title="Copy Rider Live GPS link for this order"
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-600/35 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap cursor-pointer"
+                            >
+                              <MapPin className="h-3 w-3" /> Link
                             </button>
                             <button
                               type="button"
@@ -5911,9 +6021,38 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
               </label>
             </div>
 
-            <p className="rounded-lg bg-[#F0FDF4] px-3 py-2 text-[11px] text-[#166534]">
-              Once saved, both the <strong>restaurant</strong> and the <strong>customer</strong> will immediately see this rider&apos;s name &amp; call number.
-            </p>
+            <div className="space-y-2 rounded-xl border border-emerald-200 bg-[#F0FDF4] p-3 text-[11px] text-[#166534]">
+              <p>
+                Once saved, both the <strong>restaurant</strong> and the <strong>customer</strong> will immediately see this rider&apos;s name &amp; call number.
+              </p>
+              <div className="flex flex-wrap gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyText(
+                      `Rider GPS Link (${riderModalOrder.orderNumber})`,
+                      `${window.location.origin}/rider?order=${encodeURIComponent(riderModalOrder.orderNumber)}`
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-600/35 bg-white px-2.5 py-1.5 font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                >
+                  <Copy className="h-3 w-3" /> Copy Rider Link
+                </button>
+                {riderForm.phone.replace(/\D/g, '').length >= 10 && (
+                  <a
+                    href={buildWhatsappUrl(
+                      riderForm.phone,
+                      `Zhingat Pickup Order ${riderModalOrder.orderNumber}\nPickup: ${riderModalOrder.restaurantName}\nDrop: ${riderModalOrder.customerName} (${riderModalOrder.deliveryAddress})\n\nStart Live GPS Tracking here (keep screen open):\n${window.location.origin}/rider?order=${encodeURIComponent(riderModalOrder.orderNumber)}`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] px-2.5 py-1.5 font-semibold text-white hover:bg-[#166534]"
+                  >
+                    <MessageCircle className="h-3 w-3" /> Send Link on WhatsApp
+                  </a>
+                )}
+              </div>
+            </div>
 
             <div className="flex items-center justify-between gap-2 border-t border-[#F0ECE6] pt-3">
               {riderModalOrder.rider ? (
@@ -5949,6 +6088,54 @@ export function AdminPanel({ onBackToStorefront }: AdminPanelProps) {
           </form>
         </div>
       )}
+
+      {/* Full-size Document & Shop Photo Lightbox */}
+      {previewDoc && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setPreviewDoc(null)}
+        >
+          <div
+            className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#F0ECE6] px-5 py-3">
+              <p className="font-display text-sm font-bold text-[#141210]">{previewDoc.label}</p>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewDoc.url}
+                  download={previewDoc.name || previewDoc.label.toLowerCase().replace(/\s+/g, '-')}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#141210] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2A2622]"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="rounded-lg p-1.5 text-[#6B655E] hover:bg-[#F4F1EC] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex max-h-[75vh] items-center justify-center bg-[#141210]/5 p-4">
+              <img
+                src={previewDoc.url}
+                alt={previewDoc.label}
+                className="max-h-[70vh] w-auto rounded-xl object-contain shadow-md"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Bulk Menu Importer (PDF / CSV / Text) */}
+      <BulkMenuImportModal
+        open={Boolean(bulkImportRestId)}
+        onClose={() => setBulkImportRestId(null)}
+        restaurants={restaurants}
+        defaultRestaurantId={bulkImportRestId || undefined}
+      />
 
       {/* Full Order Details Modal (for Support & Complaint Help) */}
       {detailOrder && (
