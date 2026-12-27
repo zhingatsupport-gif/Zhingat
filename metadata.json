@@ -1,0 +1,6 @@
+{
+  "name": "Zhingat",
+  "description": "Zhingat food delivery platform with Customer ordering and live rider tracking map, Restaurant Partner dashboard with order notifications and payouts, and Master Admin approval panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
